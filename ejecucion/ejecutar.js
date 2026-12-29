@@ -8,7 +8,7 @@
  *   el vigilante (aviso a los 5 s sin latido, se elimina a los 12 s), la navegación entre páginas HTML del proyecto, la confirmación de enlaces externos y
  *   el guardado de localStorage entre ejecuciones (por proyecto = carpeta de primer nivel, o «_» para archivos sueltos).
  * Reglas del documento: <!DOCTYPE html> del usuario se respeta; sin doctype se queda en modo quirks como en un navegador real; «Quirks» fuerza el modo quirks.
- * Soporta: html (con <link href> y <script src> de tus archivos), css, js (worker o iframe), py (Pyodide en un worker; input() lee el cuadro «Entrada»), sql (SQLite/sql.js en un worker), md, json, txt, xml, svg. TS: no se ejecuta.
+ * Soporta: html (con <link href> y <script src> del proyecto), css, js (worker o iframe), ts (transpile-only en worker), php (PHP.wasm), c/c++ (browsercc + WASI), py, sql, md, json, txt, xml y svg.
  * SQL: tablas de resultados, consola SQL (.tables .schema .columns .import .help), «Base: nueva» (se pierde) o «Base: del proyecto» (se guarda en este dispositivo, máx. 50 MB), importar y exportar .sqlite.
  *   Ajustes: sql_modo = 'nueva' | 'proyecto'; sql_url = copia propia de sql.js (termina en «/», con sql-wasm.js y sql-wasm.wasm).
  * Red: ajuste preview_red = 'seguro' (por defecto) | 'abierto' (Ajustes > Editor o botón de la barra).
@@ -27,17 +27,20 @@ export default {
     const datos = app.use('datos'), t = k => (app.has('idiomas') ? app.use('idiomas').T(k) : k), ico = n => (app.has('ui') ? app.use('ui').ico(n) : ''), ui = () => (app.has('ui') ? app.use('ui') : null);
     /** opts.fresco: async () => [doc, todos] con el texto ACTUAL del editor; así «ejecutar» de la barra no repite una versión vieja del archivo. */
     function montar(el, opts = {}) {
-      let quirks = false, ultimo = null, pila = [], tok = '', corriendo = false, ultLatido = 0, nMsgs = 0, tMsgs = 0, mapa = [], ifr = null, pidiendo = false, vigilante = 0, claveLS = '_';
+      let quirks = false, ultimo = null, pila = [], tok = '', corriendo = false, ultLatido = 0, nMsgs = 0, tMsgs = 0, mapa = [], ifr = null, pidiendo = false, vigilante = 0, claveLS = '_', cppAvisado = false;
       const red = () => (datos.setting('preview_red') === 'abierto' ? 'abierto' : 'seguro');
       el.innerHTML = `<div class="pv-bar"><button data-a="back" hidden aria-label="${esc(t('Volver'))}">${ico('back')}</button><button data-a="stop" aria-label="${esc(t('Detener'))}">${ico('stop')}</button><button data-a="run" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button><span class="pv-info"></span>
-        <button class="pv-red" data-a="red"></button><label class="pv-q"><input type="checkbox" data-q> Quirks</label></div><div class="pv-bar2" hidden><button class="pv-red" data-a="dbmodo"></button><button class="pv-red" data-a="dbimp">${esc(t('Importar .sqlite'))}</button><button class="pv-red" data-a="dbexp">${esc(t('Exportar .sqlite'))}</button><button class="pv-red" data-a="dbreset">${esc(t('Reiniciar base'))}</button></div><textarea class="pv-stdin" rows="2" hidden aria-label="${esc(t('Entrada para input(): una línea por cada input()'))}" placeholder="${esc(t('Entrada para input(): una línea por cada input()'))}"></textarea><div class="pv-aviso" role="status" hidden></div><div class="pv-host"></div><div class="cons" aria-label="${esc(t('Consola'))}"></div><form class="pv-sqlrow" hidden><input class="pv-sqlin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="SQL" placeholder="${esc(t('Escribe SQL o un comando (.tables .schema .columns .import .help)'))}"><button class="ib" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button></form>`;
+        <button class="pv-red" data-a="red"></button><label class="pv-q"><input type="checkbox" data-q> Quirks</label></div><div class="pv-bar2" hidden><button class="pv-red" data-a="dbmodo"></button><button class="pv-red" data-a="dbimp">${esc(t('Importar .sqlite'))}</button><button class="pv-red" data-a="dbexp">${esc(t('Exportar .sqlite'))}</button><button class="pv-red" data-a="dbreset">${esc(t('Reiniciar base'))}</button></div><textarea class="pv-stdin" rows="2" hidden aria-label="${esc(t('Entrada estándar (una línea por lectura)'))}" placeholder="${esc(t('Entrada estándar (una línea por lectura)'))}"></textarea><div class="pv-aviso" role="status" hidden></div><div class="pv-host"></div><div class="cons" aria-label="${esc(t('Consola'))}"></div><form class="pv-sqlrow" hidden><input class="pv-sqlin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="SQL" placeholder="${esc(t('Escribe SQL o un comando (.tables .schema .columns .import .help)'))}"><button class="ib" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button></form>`;
       const host = el.querySelector('.pv-host'), cons = el.querySelector('.cons'), info = el.querySelector('.pv-info'), aviso = el.querySelector('.pv-aviso'), btnRed = el.querySelector('.pv-red'), btnBack = el.querySelector('[data-a=back]'), stdinEl = el.querySelector('.pv-stdin'), bar2 = el.querySelector('.pv-bar2'), sqlRow = el.querySelector('.pv-sqlrow'), sqlIn = el.querySelector('.pv-sqlin');
-      let stdinDoc = '', tStdin = 0, esSql = false, modoDb = datos.setting('sql_modo') === 'proyecto' ? 'proyecto' : 'nueva', claveDb = '_', ultimoDb = null, hist = [], hi = 0, tDb = 0;
+      let stdinKey = '', tStdin = 0, esSql = false, modoDb = datos.setting('sql_modo') === 'proyecto' ? 'proyecto' : 'nueva', claveDb = '_', ultimoDb = null, hist = [], hi = 0, tDb = 0;
       const pintaRed = () => { btnRed.textContent = t(red() === 'abierto' ? 'Red: abierta' : 'Red: segura'); btnRed.classList.toggle('abierta', red() === 'abierto'); }, avisa = x => { aviso.hidden = !x; aviso.textContent = x || ''; };
       const mensajes = () => ({ noExiste: t('No existe el archivo'), noCarga: t('No se pudo cargar'), bloqueado: t('Bloqueado en la vista previa'), pistaRed: t('Para permitirlo activa «Red: abierta» en la barra de la vista previa.'), descargas: t('Descargas y ventanas emergentes bloqueadas en la vista previa.'),
         enlaceBloq: t('Enlace bloqueado en la vista previa.'), formulario: t('El formulario no se envía en la vista previa: procesa los datos con JavaScript.'), modales: t('Demasiados avisos seguidos (alert/confirm/prompt): se ignoraron.'),
         bucle: t('Bucle detenido: llevaba más de {n} segundos sin parar (¿bucle infinito?)').replace('{n}', LIMITE_BUCLE_MS / 1000), promesa: t('Promesa rechazada sin capturar'), omitidos: t('Se omitieron {n} mensajes (demasiados por segundo)'), hilo: t('Ejecutándose en un hilo aparte (se puede detener)'), pyCargando: t('Cargando Python (unos 10 MB la primera vez)…'), pyFin: t('Programa terminado'), pyFallo: t('No se pudo cargar Python. Hace falta conexión la primera vez'), pyPaquetes: t('No se pudieron instalar paquetes'), pyEntrada: t('No hay más datos de entrada: escribe una línea por cada input() en el cuadro «Entrada».'), lsGrande: t('localStorage demasiado grande: no se guarda'),
         sqlCargando: t('Cargando SQLite (unos 600 KB la primera vez)…'), sqlFin: t('Terminado'), sqlFallo: t('No se pudo cargar SQLite. Hace falta conexión la primera vez'), filasAfectadas: t('{n} filas afectadas'), csvListo: t('Tabla {t} importada: {n} filas'), sqlInvalida: t('El archivo no es una base SQLite válida: se usa una base nueva'),
+        tsCargando: t('Cargando TypeScript…'), tsFallo: t('No se pudo cargar TypeScript'), tsFin: t('TypeScript ejecutado (sin comprobación de tipos)'),
+        phpCargando: t('Cargando PHP WebAssembly…'), phpFin: t('Programa PHP terminado'), phpFallo: t('No se pudo cargar o ejecutar PHP'),
+        cppCargando: t('Descargando el compilador C/C++ (aprox. 95 MB la primera vez)…'), cppFin: t('Programa C/C++ terminado'), cppFallo: t('No se pudo compilar el programa C/C++'),
         sqlNoExporta: t('No se pudo exportar la base'), sqlAyuda: t('.tables · .schema [tabla] · .columns tabla · .import archivo.csv tabla · .help'), sqlComando: t('Comando desconocido'), csvVacio: t('El CSV está vacío') });
       const entrada = d => {
         const div = document.createElement('div'); div.className = String(d.t); div.append(document.createTextNode(String(d.v).slice(0, 4000)));
@@ -82,11 +85,18 @@ export default {
       addEventListener('message', msg);
       vigilante = setInterval(() => { if (!corriendo) return; const sin = Date.now() - ultLatido; if (sin > 12000) parar(t('Detenida: dejó de responder')); else if (sin > 5000) avisa(t('La vista previa no responde. ¿Bucle infinito?')); }, 1000);
       async function run(doc, todos = [], modo) {   // modo: undefined = empezar de cero · 'nav' = una página más en el historial · 'mantener' = recargar sin tocar el historial
+        const esCpp = /\.(c|cpp|cc|cxx)$/i.test(doc.name);
+        if (esCpp && !cppAvisado) {
+          const capa = ui();
+          if (capa && !(await capa.confirmar(t('El compilador de C/C++ se descarga al ejecutarlo y ocupa unos 95 MB. Necesitas conexión la primera vez.'), t('Continuar'), true))) return;
+          cppAvisado = true;
+        }
         ultimo = [doc, todos]; pila = modo === 'nav' ? [...pila, doc.name] : modo === 'mantener' ? pila : [doc.name]; btnBack.hidden = pila.length < 2; cons.replaceChildren(); avisa(''); claveLS = doc.name.includes('/') ? doc.name.split('/')[0] : '_'; pintaRed();
         const token = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join(''), ls = await datos.kvGet('preview_ls:' + claveLS, {});
         esSql = /\.sql$/i.test(doc.name); bar2.hidden = !esSql; sqlRow.hidden = !esSql; if (esSql) { claveDb = claveLS; ultimoDb = null; pintaDb(); }
-        const esPy = /\.py$/i.test(doc.name); stdinEl.hidden = !esPy; if (esPy && stdinDoc !== doc.name) { stdinDoc = doc.name; stdinEl.value = await datos.kvGet('py_stdin:' + doc.name, ''); }
-        const c = construir(doc, todos, { quirks, red: red(), token, ls, msg: mensajes(), pyUrl: datos.setting('py_url'), sqlUrl: datos.setting('sql_url'), stdin: esPy ? stdinEl.value : '' }); info.textContent = doc.name;
+        const esPy = /\.py$/i.test(doc.name), claveEntrada = esPy ? 'py_stdin:' + doc.name : esCpp ? 'cpp_stdin:' + doc.name : '';
+        stdinEl.hidden = !claveEntrada; if (claveEntrada && stdinKey !== claveEntrada) { stdinKey = claveEntrada; stdinEl.value = await datos.kvGet(claveEntrada, ''); } else if (!claveEntrada) stdinKey = '';
+        const c = construir(doc, todos, { quirks, red: red(), token, ls, msg: mensajes(), pyUrl: datos.setting('py_url'), sqlUrl: datos.setting('sql_url'), stdin: claveEntrada ? stdinEl.value : '' }); info.textContent = doc.name;
         if (!c) { parar(); info.textContent = doc.name; nuevoIframe().srcdoc = DT + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc(t('No se puede ejecutar todavía')) + '</body>'; return; }
         tok = token; mapa = c.mapa; ifr = nuevoIframe(); ifr.srcdoc = c.html; corriendo = true; ultLatido = Date.now();
       }
@@ -113,7 +123,7 @@ export default {
       };
       sqlRow.addEventListener('submit', e => { e.preventDefault(); const v = sqlIn.value.trim(); if (!v || !ifr || !tok) return; hist.push(v); hi = hist.length; entrada({ t: 'debug', v: '> ' + v }); ifr.contentWindow.postMessage({ n: tok, t: 'sql', sql: v }, '*'); sqlIn.value = ''; });
       sqlIn.addEventListener('keydown', e => { if (e.key === 'ArrowUp' && hi > 0) { e.preventDefault(); sqlIn.value = hist[--hi]; } else if (e.key === 'ArrowDown') { e.preventDefault(); sqlIn.value = hi < hist.length - 1 ? hist[++hi] : ((hi = hist.length), ''); } });
-      stdinEl.addEventListener('input', () => { clearTimeout(tStdin); tStdin = setTimeout(() => { if (stdinDoc) datos.kvSet('py_stdin:' + stdinDoc, stdinEl.value); }, 400); });
+      stdinEl.addEventListener('input', () => { clearTimeout(tStdin); tStdin = setTimeout(() => { if (stdinKey) datos.kvSet(stdinKey, stdinEl.value); }, 400); });
       el.addEventListener('click', clic); el.addEventListener('change', e => { if (e.target.matches('[data-q]')) { quirks = e.target.checked; refrescar(); } }); pintaRed();
       return { run, stop: () => parar(), destroy: () => { removeEventListener('message', msg); clearInterval(vigilante); parar(); } };
     }

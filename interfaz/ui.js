@@ -43,14 +43,18 @@ export const TABLERO_VERSION = {
   nuevo: [
     'Explorador de archivos plegable con acciones para crear, renombrar, duplicar y borrar.',
     'Visor de arquitectura con resumen de carpetas, archivos y lenguajes del proyecto.',
-    'Panel lateral en pantallas grandes y hoja inferior en móvil.'
+    'Panel lateral en pantallas grandes y hoja inferior en móvil.',
+    'Ejecución de TypeScript con transpile-only en un Worker.',
+    'PHP 8.4 WebAssembly ejecutado en un Worker.',
+    'C y C++ compilan en el navegador con descarga opcional del toolchain.'
   ],
   incidencias: [
-    'No hay errores confirmados por la auditoría del proyecto.',
-    'Python y SQL todavía necesitan una prueba de navegador con Pyodide y sql.js reales; las pruebas actuales usan simuladores.'
+    'TypeScript no comprueba tipos ni empaqueta imports entre archivos.',
+    'Python, SQL, PHP, C y C++ aún necesitan pruebas en navegador con sus runtimes reales.',
+    'El compilador C/C++ requiere una descarga inicial cercana a 95 MB.'
   ],
   enCurso: [
-    'Pulir la experiencia de edición y navegación en móvil, tableta y escritorio.'
+    'Validar el consumo y el arranque de los nuevos runtimes en móviles.'
   ]
 };
 const bloqueTablero = (titulo, clase, items, t) => `<section class="board-card ${clase}"><h3><span></span>${esc(t(titulo))}</h3><ul>${items.map(x => `<li>${esc(t(x))}</li>`).join('')}</ul></section>`;

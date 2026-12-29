@@ -16,6 +16,9 @@
  * Limitaciones que conviene conocer: un bloqueo sin bucles (una expresión regular catastrófica, repeat(1e9)) no lo puede cortar el guardián; lo corta el vigilante
  * al cabo de unos segundos. No hay módulos ES entre archivos (import './x.js'), ni XMLHttpRequest a archivos del proyecto, ni IndexedDB.
  *
+ * TypeScript: transpila con el compilador oficial en un Web Worker; es transpile-only (no comprueba tipos) y no empaqueta imports.
+ * PHP: PHP.wasm en un Web Worker; solo permite cargar los runtimes de WordPress Playground desde esm.sh.
+ * C/C++: browsercc + WASI en un Web Worker; el toolchain se descarga bajo demanda desde jsDelivr (~95 MB).
  * Python: Pyodide en un Web Worker (hilo aparte); la política CSP solo abre la CDN de Pyodide (o el origen de py_url). input() lee del cuadro «Entrada» de la barra.
  * SQL: SQLite (sql.js) en un Web Worker; mismo esquema que Python. La base se pide a la pantalla principal (nueva o la guardada del proyecto) y se le devuelve al modificarse.
  * Funciones puras (se prueban en Node): csp, guardarBucles, construir, mapear, jsonSeguro, urlPython, urlSql, trazaPython, partirSql, csvAFilas.  fmt/limitador/instalarConsola/instalarFetch/runtime/runtimeWorker
@@ -28,6 +31,12 @@ export const LIMITE_BUCLE_MS = 4000, MAX_ARCHIVOS_BYTES = 1e6, DT = '<!DOCTYPE h
 export const PYODIDE_VERSION = '0.26.4', PYODIDE_URL = 'https://cdn.jsdelivr.net/pyodide/v' + PYODIDE_VERSION + '/full/';
 /** Solo https (o http en localhost/127.0.0.1 para pruebas), sin usuario, parámetros ni #; si no vale, la de por defecto. Siempre termina en «/». */
 export const SQLJS_VERSION = '1.10.3', SQLJS_URL = 'https://cdn.jsdelivr.net/npm/sql.js@' + SQLJS_VERSION + '/dist/';   // SQLite en WebAssembly (sql-wasm.js y sql-wasm.wasm); ajuste sql_url para alojarlo tú
+export const TYPESCRIPT_VERSION = '5.8.3', TYPESCRIPT_URL = 'https://cdn.jsdelivr.net/npm/typescript@' + TYPESCRIPT_VERSION + '/lib/typescript.js';
+export const PHP_WASM_VERSION = '3.1.73', PHP_VERSION = '8.4';
+export const PHP_UNIVERSAL_URL = 'https://esm.sh/@php-wasm/universal@' + PHP_WASM_VERSION + '?bundle';
+export const PHP_WEB_URL = 'https://esm.sh/@php-wasm/web@' + PHP_WASM_VERSION + '?bundle';
+export const BROWSERCC_VERSION = '0.1.1', BROWSERCC_URL = 'https://cdn.jsdelivr.net/npm/browsercc@' + BROWSERCC_VERSION + '/dist/index.js';
+export const WASI_SHIM_VERSION = '0.4.2', WASI_SHIM_URL = 'https://cdn.jsdelivr.net/npm/@bjorn3/browser_wasi_shim@' + WASI_SHIM_VERSION + '/+esm';
 function urlBase(u, def) { try { const x = new URL(String(u)), local = /^(localhost|127\.0\.0\.1)$/.test(x.hostname); if ((x.protocol === 'https:' || (x.protocol === 'http:' && local)) && !x.username && !x.search && !x.hash) return x.href.endsWith('/') ? x.href : x.href + '/'; } catch (e) {} return def; }
 export const urlPython = u => urlBase(u, PYODIDE_URL), urlSql = u => urlBase(u, SQLJS_URL);
 const CDNS = 'https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://code.jquery.com';
@@ -194,7 +203,8 @@ export function runtime(CFG) {
   window.addEventListener('message', function (e) { var d = e.data; if (e.source !== P || !d || d.n !== CFG.n || !w) return; try { w.postMessage(d, d.bytes && d.bytes.buffer ? [d.bytes.buffer] : []); } catch (x) {} });   // órdenes de la pantalla principal (base de datos, consola SQL) hacia el worker
   if (CFG.worker) {
     try {
-      w = new Worker(URL.createObjectURL(new Blob([CFG.worker.src], { type: 'text/javascript' })));
+      var u = URL.createObjectURL(new Blob([CFG.worker.src], { type: 'text/javascript' }));
+      w = CFG.worker.type ? new Worker(u, { type: CFG.worker.type }) : new Worker(u);
       w.onmessage = function (e) { var d = e.data; if (d && d.t === 'warn' && typeof d.v === 'string' && d.v.indexOf('#omitidos:') === 0) d.v = (M.omitidos || '{n}').replace('{n}', d.v.slice(10)); if (d && d.t) envia(d); };
       w.onerror = function (e) { e.preventDefault(); envia({ t: 'error', v: String(e.message).replace(/^Uncaught /, ''), l: (e.lineno || 0) - CFG.worker.base, c: e.colno }); };
     } catch (e) { envia({ t: 'error', v: String(e && e.message || e) }); }
@@ -241,6 +251,75 @@ export function runtimePython(CFG) {
       });
     });
   }).catch(falla);
+}
+/** Transpila TypeScript sin comprobar tipos; el código resultante corre en el Worker y se puede detener. */
+export function runtimeTypeScript(CFG) {
+  var M = CFG.msg || {}, src = CFG.ts.codigo, nombre = CFG.ts.nombre;
+  try { importScripts(CFG.ts.url); } catch (e) { postMessage({ t: 'error', v: (M.tsFallo || 'No se pudo cargar TypeScript') + ': ' + String(e && e.message || e), arch: nombre }); return; }
+  try {
+    var r = ts.transpileModule(src, { fileName: nombre, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, strict: false, sourceMap: false } });
+    var errores = (r.diagnostics || []).filter(function (d) { return d.category === ts.DiagnosticCategory.Error; });
+    if (errores.length) {
+      errores.slice(0, 20).forEach(function (d) {
+        var pos = d.file && typeof d.start === 'number' ? d.file.getLineAndCharacterOfPosition(d.start) : null;
+        postMessage({ t: 'error', v: ts.flattenDiagnosticMessageText(d.messageText, '\n'), l: pos ? pos.line + 1 : undefined, arch: nombre });
+      });
+      return;
+    }
+    if (r.outputText.trim()) (0, eval)(r.outputText + '\n//# sourceURL=' + nombre.replace(/[\r\n*]/g, '_'));
+    postMessage({ t: 'info', v: M.tsFin || 'TypeScript ejecutado (sin comprobación de tipos)' });
+  } catch (e) { postMessage({ t: 'error', v: String(e && e.message || e), arch: nombre }); }
+}
+/** Ejecuta PHP CLI en PHP.wasm dentro del Worker; los archivos del proyecto quedan en /project. */
+export function runtimePhp(CFG) {
+  var M = CFG.msg || {}, P = CFG.php;
+  function salida(v, t) { if (v) postMessage({ t: t, v: String(v).slice(0, 4000), arch: P.nombre }); }
+  function ruta(n) { return '/project/' + String(n).replace(/^\/+/, '').split('/').filter(function (p) { return p && p !== '.' && p !== '..'; }).join('/'); }
+  self.postMessage({ t: 'info', v: M.phpCargando || 'Cargando PHP WebAssembly…' });
+  Promise.all([import(P.universal), import(P.web)]).then(async function (mods) {
+    var php = new mods[0].PHP(await mods[1].loadWebRuntime(P.version));
+    var archivos = { ...(CFG.archivos || {}), [P.nombre]: P.codigo }, rutas = Object.keys(archivos), directorios = new Set(['/project']);
+    rutas.forEach(function (n) {
+      var partes = ruta(n).split('/'); partes.pop(); var dir = '';
+      partes.forEach(function (x) { if (x) { dir += '/' + x; directorios.add(dir); } });
+    });
+    Array.from(directorios).sort(function (a, b) { return a.split('/').length - b.split('/').length; }).forEach(function (d) { php.mkdir(d); });
+    rutas.forEach(function (n) { php.writeFile(ruta(n), archivos[n]); });
+    var p = ruta(P.nombre);
+    var r = await php.runStream({ scriptPath: p }), out = await r.stdoutText, err = await r.stderrText;
+    salida(out, 'log');
+    if (err) {
+      var m = /in (\/project\/[^:\s]+) on line (\d+)/i.exec(err), archivo = m ? m[1].slice('/project/'.length) : P.nombre;
+      postMessage({ t: 'error', v: err.slice(-4000), l: m ? +m[2] : undefined, arch: archivo });
+    } else self.postMessage({ t: 'info', v: M.phpFin || 'Programa PHP terminado' });
+    if (typeof php.exit === 'function') php.exit();
+  }).catch(function (e) { postMessage({ t: 'error', v: (M.phpFallo || 'No se pudo cargar o ejecutar PHP') + ': ' + String(e && e.message || e), arch: P.nombre }); });
+}
+/** Compila C/C++ en el navegador y ejecuta el WASM con una implementación WASI. */
+export function runtimeCpp(CFG) {
+  var M = CFG.msg || {}, C = CFG.cpp, stdout = '', stderr = '', decOut = new TextDecoder(), decErr = new TextDecoder();
+  self.postMessage({ t: 'info', v: M.cppCargando || 'Descargando el compilador C/C++ (aprox. 95 MB la primera vez)…' });
+  Promise.all([import(C.compilador), import(C.wasi)]).then(async function (mods) {
+    var compilado = await mods[0].compile({ source: C.codigo, fileName: C.nombre, flags: [C.tipo === 'c' ? '-std=c17' : '-std=c++20'], extraFiles: CFG.archivos || {} });
+    var diag = String(compilado.compileOutput || '').split('\n').filter(Boolean), errores = /\b(?:fatal )?error:/.test(compilado.compileOutput || ''), informoError = false;
+    diag.slice(0, 20).forEach(function (linea) {
+      var m = /^(.*?):(\d+):\d+:\s*(warning|error):/.exec(linea), archivo = m && (m[1] === C.nombre || CFG.archivos && CFG.archivos[m[1]] !== undefined) ? m[1] : C.nombre;
+      var tipo = m && m[3] === 'warning' ? 'warn' : errores || !compilado.module ? 'error' : 'warn';
+      if (tipo === 'error') informoError = true;
+      self.postMessage({ t: tipo, v: linea.slice(0, 4000), l: m ? +m[2] : undefined, arch: archivo });
+    });
+    if (!compilado.module || errores) { if (!informoError) self.postMessage({ t: 'error', v: M.cppFallo || 'No se pudo compilar el programa', arch: C.nombre }); return; }
+    var stdin = new TextEncoder().encode(C.stdin || ''), fds = [
+      new mods[1].OpenFile(new mods[1].File(stdin)),
+      new mods[1].ConsoleStdout(function (b) { stdout += decOut.decode(b, { stream: true }); }),
+      new mods[1].ConsoleStdout(function (b) { stderr += decErr.decode(b, { stream: true }); })
+    ], wasi = new mods[1].WASI([C.nombre], [], fds), inst = await WebAssembly.instantiate(compilado.module, { wasi_snapshot_preview1: wasi.wasiImport });
+    try { wasi.start(inst); } catch (e) { if (!(e && typeof e.code === 'number')) throw e; if (e.code) stderr += '\n' + String(e.message || e); }
+    stdout += decOut.decode(); stderr += decErr.decode();
+    if (stdout) self.postMessage({ t: 'log', v: stdout.slice(0, 4000), arch: C.nombre });
+    if (stderr) self.postMessage({ t: 'error', v: stderr.slice(-4000), arch: C.nombre });
+    else self.postMessage({ t: 'info', v: M.cppFin || 'Programa C/C++ terminado' });
+  }).catch(function (e) { self.postMessage({ t: 'error', v: String(e && e.message || e), arch: C.nombre }); });
 }
 /** Separa un script SQL en sentencias [{ sql, linea }] (línea = donde empieza). Respeta textos, identificadores, comentarios y los CREATE TRIGGER (BEGIN…END con CASE…END dentro). */
 export function partirSql(txt) {
@@ -392,10 +471,10 @@ const sinCierre = (s, tag) => s.replace(new RegExp('</' + tag, 'gi'), '<\\/' + t
 /** Devuelve { html, mapa, modo } o null si el archivo no se puede ejecutar. opciones: quirks, red, token, ls, msg */
 export function construir(doc, todos = [], o = {}) {
   const x = ext(doc.name), s = doc.text || '', red = o.red === 'abierto' ? 'abierto' : 'seguro', archivos = {}; let tot = 0;
-  const usaFetch = [doc, ...todos].some(d => /\.(html?|m?js)$/i.test(d.name || '') && /\bfetch\s*\(/.test(d.text || ''));   // solo se incrustan los archivos del proyecto si algún código usa fetch(...)
+  const usaFetch = [doc, ...todos].some(d => /\.(html?|m?js|ts)$/i.test(d.name || '') && /\bfetch\s*\(/.test(d.text || ''));   // solo se incrustan los archivos del proyecto si algún código usa fetch(...)
   const proyecto = {}; for (const d of todos) { if (d.deleted || typeof d.text !== 'string') continue; proyecto[d.name] = d.text; if (usaFetch && tot + d.text.length <= MAX_ARCHIVOS_BYTES) { archivos[d.name] = d.text; tot += d.text.length; } }   // proyecto = para incrustar <link>/<script src>; archivos = lo que ve fetch()
   const base = doc.name.includes('/') ? doc.name.slice(0, doc.name.lastIndexOf('/') + 1) : '', cfg = { n: o.token || '', red, ls: o.ls || {}, archivos, base, limite: LIMITE_BUCLE_MS, msg: o.msg || {} };
-  const pyUrl = x === 'py' ? urlPython(o.pyUrl) : '', sqlUrl = x === 'sql' ? urlSql(o.sqlUrl) : '', cdn = pyUrl || sqlUrl, meta = `<meta http-equiv="Content-Security-Policy" content="${csp(red, cdn ? [new URL(cdn).origin] : [])}"><meta name="referrer" content="no-referrer">`, cabeza = c => meta + '<script>' + runtimeFuente(c) + '</script>';
+  const pyUrl = x === 'py' ? urlPython(o.pyUrl) : '', sqlUrl = x === 'sql' ? urlSql(o.sqlUrl) : '', phpUrl = x === 'php' ? PHP_WEB_URL : '', cppUrl = ['c', 'cpp', 'cc', 'cxx'].includes(x) ? BROWSERCC_URL : '', cdn = pyUrl || sqlUrl || phpUrl || cppUrl, meta = `<meta http-equiv="Content-Security-Policy" content="${csp(red, cdn ? [new URL(cdn).origin] : [])}"><meta name="referrer" content="no-referrer">`, cabeza = c => meta + '<script>' + runtimeFuente(c) + '</script>';
   const guardado = js => guardarBucles(js).codigo, f = n => proyecto[resolverRuta(doc.name, n)];
   if (x === 'html' || x === 'htm') {
     const dt = /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(s); let resto = s, linea0 = 1, prefijo = '';
@@ -423,6 +502,24 @@ export function construir(doc, todos = [], o = {}) {
       return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).hilo || 'Ejecutándose en un hilo aparte (se puede detener)') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
     }
     return { ...ensamblar([{ cuerpo: DT + cabeza(cfg) + '<script>', arch: null }, { cuerpo: sinCierre(guardado(s), 'script'), arch: doc.name, origen: 1 }, { cuerpo: '</script>', arch: null }]), modo: 'iframe', cfg };
+  }
+  if (x === 'ts') {
+    const ts = { url: TYPESCRIPT_URL, codigo: s, nombre: doc.name }, arr = [fuente, ';\n(' + String(runtimeWorker) + ')(' + jsonSeguro({ archivos, msg: cfg.msg, base }) + ');\n(' + String(runtimeTypeScript) + ')(' + jsonSeguro({ ts, msg: cfg.msg }) + ');\n'].join('\n'), c2 = { ...cfg, ts, worker: { src: arr, base: 0 } };
+    return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).tsCargando || 'Cargando TypeScript…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
+  }
+  if (x === 'php') {
+    const arch = {}; let total = 0;
+    for (const [n, tx] of Object.entries(proyecto)) if (total + tx.length <= MAX_ARCHIVOS_BYTES) { arch[n] = tx; total += tx.length; }
+    const php = { universal: PHP_UNIVERSAL_URL, web: PHP_WEB_URL, version: PHP_VERSION, nombre: doc.name, codigo: s }, src = `import { PHP } from ${JSON.stringify(PHP_UNIVERSAL_URL)};\nimport { loadWebRuntime } from ${JSON.stringify(PHP_WEB_URL)};\n(${String(runtimePhp)})(${jsonSeguro({ archivos: arch, php, msg: cfg.msg })});\n`;
+    const c2 = { ...cfg, php, worker: { src, base: 0, type: 'module' } };
+    return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).phpCargando || 'Cargando PHP WebAssembly…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
+  }
+  if (['c', 'cpp', 'cc', 'cxx'].includes(x)) {
+    const arch = {}; let total = 0;
+    for (const [n, tx] of Object.entries(proyecto)) if (n !== doc.name && total + tx.length <= MAX_ARCHIVOS_BYTES) { arch[n] = tx; total += tx.length; }
+    const cpp = { compilador: BROWSERCC_URL, wasi: WASI_SHIM_URL, tipo: x === 'c' ? 'c' : 'cpp', nombre: doc.name, codigo: s, stdin: String(o.stdin || '') }, src = `import { compile } from ${JSON.stringify(BROWSERCC_URL)};\nimport { WASI, File, OpenFile, ConsoleStdout } from ${JSON.stringify(WASI_SHIM_URL)};\n(${String(runtimeCpp)})(${jsonSeguro({ archivos: arch, cpp, msg: cfg.msg })});\n`;
+    const c2 = { ...cfg, cpp, worker: { src, base: 0, type: 'module' } };
+    return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).cppCargando || 'Cargando el compilador C/C++…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
   }
   if (x === 'py') {   // Python (Pyodide) en un Web Worker dentro del iframe; los archivos del proyecto se escriben en su sistema de archivos
     const arch = {}; let tp = 0; for (const [n, tx] of Object.entries(proyecto)) if (tp + tx.length <= MAX_ARCHIVOS_BYTES) { arch[base && n.startsWith(base) ? n.slice(base.length) : n] = tx; tp += tx.length; }   // dentro de la carpeta del proyecto, las rutas son relativas a ella (como en tu ordenador)

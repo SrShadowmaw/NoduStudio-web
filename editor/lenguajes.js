@@ -2,7 +2,7 @@
  * editor/lenguajes.js — REGISTRO DE LENGUAJES Y RESALTADO
  * Absorbe: Lenguaje*.js, Resaltado.js, Json.js, Md.js, Index.js/Css.js/Javas.js (como lenguajes), Funcions.js (a futuro)
  * Cada lenguaje: { nombre, ext:[...], re (expresión del resaltado), map (grupo -> clase k0..k4), sim (símbolos del teclado móvil), plantilla, base (nombre del archivo nuevo) }
- * Hoy: HTML, CSS, JavaScript, TypeScript, JSON, Markdown, Python, SQL, PHP, Java, C, C++, C#, Go, Rust, Ruby, Kotlin, Swift, Shell, YAML, XML y Lua (se COLOREAN; ejecutar solo se puede HTML/CSS/JS).
+ * Hoy: HTML, CSS, JavaScript, TypeScript, JSON, Markdown, Python, SQL, PHP, Java, C, C++, C#, Go, Rust, Ruby, Kotlin, Swift, Shell, YAML, XML y Lua (se colorean; ejecución según ejecucion/sandbox.js).
  * Clases de color: k0 comentario · k1 texto/cadena · k2 número · k3 palabra clave/etiqueta · k4 signo
  * API (app.use('lenguajes')): porNombre(archivo) resaltar(texto,id) tokens(texto,id) plantilla(id) base(id) nombre(id) lista() registrar(id,def)
  * Añadir un lenguaje: registrar('go', {nombre,ext,re,map,sim,plantilla}) desde otro módulo, o añadirlo a LENGUAJES.
