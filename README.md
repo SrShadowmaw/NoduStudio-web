@@ -1,6 +1,6 @@
 # NoduStudio Web
 
-**Versión publicada: NoduStudio 1.1.5 Beta** (29 de diciembre de 2026).
+**Versión publicada: NoduStudio 1.1.6 Beta** (29 de diciembre de 2026).
 
 Aplicación: https://srshadowmaw.github.io/NoduStudio-web/
 
@@ -25,6 +25,18 @@ públicos e inspeccionables.
 Algunos proveedores pueden bloquear solicitudes directas desde el navegador
 por sus políticas CORS. El asistente está sujeto a la disponibilidad del API,
 permisos de la clave y tarifas del proveedor.
+
+## Novedades de 1.1.6 Beta
+
+- Planificador con hoja de ruta de hitos, colores y estado completado; changelog
+  para novedades, mejoras y correcciones; y timeline que reúne hitos y plazos
+  de proyecto.
+- Apartado de documentación y notas con exportación a Markdown, más creador de
+  presentaciones de pitch con diapositivas y exportación mediante «Guardar como
+  PDF» del navegador.
+- Los datos del planificador se guardan localmente en el dispositivo y no se
+  sincronizan con Firestore. Todas las secciones y formularios nuevos están
+  traducidos a los siete idiomas.
 
 ## Novedades de 1.1.4 Beta
 

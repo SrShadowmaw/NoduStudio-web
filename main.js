@@ -23,7 +23,7 @@ export const MODULES = [
   ['temas', './interfaz/temas.js'], ['ui', './interfaz/ui.js'], ['movil', './interfaz/movil.js'],
   ['lenguajes', './editor/lenguajes.js'], ['ejecutar', './ejecucion/ejecutar.js'], ['archivos', './proyectos/archivos.js'], ['insertar', './editor/insertar.js'], ['versiones', './proyectos/versiones.js'], ['ide', './editor/ide.js'], ['ia', './ia/asistente.js'],
   ['notificaciones', './plataforma/notificaciones.js'], ['muroforo', './comunidad/muro-foro.js'], ['recursos', './biblioteca/recursos.js'], ['legal', './cuenta/legal.js'],
-  ['moderacion', './negocio/admin-moderacion.js'], ['comentarios', './ayuda/comentarios.js'], ['plazos', './proyectos/plazos.js'], ['creador', './proyectos/creador.js']
+  ['moderacion', './negocio/admin-moderacion.js'], ['comentarios', './ayuda/comentarios.js'], ['plazos', './proyectos/plazos.js'], ['planificador', './proyectos/planificador.js'], ['creador', './proyectos/creador.js']
 ];
 /** Módulos planificados que todavía NO existen (no se cargan, así no hay errores 404 en la consola). */
 export const PROXIMOS = [
@@ -65,8 +65,9 @@ export function parseHash(h) {
   return { name, params: seg.map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(q)) };
 }
 
-export const VERSION = '1.1.5 Beta';
+export const VERSION = '1.1.6 Beta';
 export const CAMBIOS_VERSION = [
+  'Planificador con hoja de ruta, changelog, timeline, notas y creador de pitch exportable a PDF.',
   'Asistente de IA opcional con tus propias claves de OpenAI, Claude y Gemini.',
   'Transiciones más fluidas entre secciones y en el acceso.',
   'Pantalla de bienvenida tras el acceso con progreso y preparación del espacio.',

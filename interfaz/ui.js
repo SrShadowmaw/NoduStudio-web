@@ -32,7 +32,7 @@ export const PENDIENTES = {
 export const itemsMisCosas = (modo, admin = false) => [
   { ico: 'user', txt: 'Mi perfil', ruta: 'perfil' }, { ico: 'folder', txt: 'Mis proyectos', ruta: 'proyectos' },
   ...(modo === 'nube' ? [{ ico: 'file', txt: 'Mis publicaciones', ruta: 'publicaciones' }] : []),
-  { ico: 'mark', txt: 'Mis fragmentos', ruta: 'guardados' }, { ico: 'trash', txt: 'Papelera', ruta: 'papelera' }, { ico: 'cal', txt: 'Plazos de proyectos', ruta: 'plazos' }, { ico: 'chat', txt: 'Enviar comentarios', ruta: 'comentarios' }, { ico: 'gear', txt: 'Ajustes', ruta: 'ajustes' },
+  { ico: 'mark', txt: 'Mis fragmentos', ruta: 'guardados' }, { ico: 'trash', txt: 'Papelera', ruta: 'papelera' }, { ico: 'map', txt: 'Planificador', ruta: 'planificador' }, { ico: 'chat', txt: 'Enviar comentarios', ruta: 'comentarios' }, { ico: 'gear', txt: 'Ajustes', ruta: 'ajustes' },
   ...(admin ? [{ ico: 'flag', txt: 'Moderación', ruta: 'admin' }] : []),
   modo === 'nube' ? { ico: 'out', txt: 'Cerrar sesión', accion: 'salir' } : { ico: 'out', txt: 'Iniciar sesión o crear cuenta', accion: 'salir' }
 ];
@@ -70,7 +70,7 @@ export function homeHTML(nombre, t = k => k) {
     <section class="home-recent" aria-label="${esc(t('Continúa donde lo dejaste'))}"><div class="home-section-head"><h2>${esc(t('Continúa donde lo dejaste'))}</h2><a href="#/proyectos">${esc(t('Mis proyectos'))}${ico('back')}</a></div>
       <div id="cont" class="home-recent-content" aria-live="polite" aria-busy="true"></div></section>
     <div id="estado" class="home-status estado" aria-live="polite"></div>
-    <nav class="home-shortcuts" aria-label="${esc(t('Navegación'))}">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos')}${tarj('ia', 'wand', 'Asistente IA', 'Usa tu propia clave API para consultar modelos')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar')}</nav>
+    <nav class="home-shortcuts" aria-label="${esc(t('Navegación'))}">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos')}${tarj('planificador', 'map', 'Planificador', 'Organiza hitos, notas y presentaciones')}${tarj('ia', 'wand', 'Asistente IA', 'Usa tu propia clave API para consultar modelos')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar')}</nav>
     <details class="release-board" aria-labelledby="release-title"><summary class="board-head"><span><small>${esc(t('ESTADO DEL PROYECTO'))}</small><b id="release-title">${esc(t('Novedades y seguimiento'))}</b></span><span class="release-summary-end"><span class="release-version">${esc(VERSION)}</span>${ico('back')}</span></summary>
       <div class="board-grid">${bloqueTablero('Corregido', 'board-fixed', TABLERO_VERSION.corregido, t)}${bloqueTablero('Nuevo', 'board-new', TABLERO_VERSION.nuevo, t)}${bloqueTablero('Incidencias conocidas', 'board-issues', TABLERO_VERSION.incidencias, t)}${bloqueTablero('En curso', 'board-progress', TABLERO_VERSION.enCurso, t)}</div>
     </details></section>`;
