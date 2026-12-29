@@ -13,6 +13,7 @@
  * Seguridad: todo texto dinámico se escapa con esc().
  */
 import { esc, $, VERSION } from '../main.js';
+import { META } from '../proyectos/plantillas.js';
 
 const P = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10', code: 'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14', chat: 'M4 5h16v11H9l-5 4z', book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -60,13 +61,16 @@ export const TABLERO_VERSION = {
 const bloqueTablero = (titulo, clase, items, t) => `<section class="board-card ${clase}"><h3><span></span>${esc(t(titulo))}</h3><ul>${items.map(x => `<li>${esc(t(x))}</li>`).join('')}</ul></section>`;
 /** HTML de la pantalla de inicio (función pura: se prueba sin navegador) */
 export function homeHTML(nombre, t = k => k) {
-  const tarj = (r, i, tit, d) => `<a class="tarj" href="#/${r}">${ico(i)}<h2>${esc(t(tit))}</h2><p>${esc(t(d))}</p></a>`;
-  return `<section class="home"><header class="home-hero"><div><p class="hola">${esc(t('Hola'))}, ${esc(nombre)}</p><h1>${esc(t('¿Qué hacemos hoy?'))}</h1><p>${esc(t('Tu espacio para crear, probar y organizar proyectos.'))}</p></div><a class="hero-cta" href="#/ide">${ico('code')}<span>${esc(t('Abrir el IDE'))}</span>${ico('back')}</a></header>
-    <div class="hub">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar')}</div>
-    <section class="release-board" aria-labelledby="release-title"><header class="board-head"><div><small>${esc(t('ESTADO DEL PROYECTO'))}</small><h2 id="release-title">${esc(t('Novedades y seguimiento'))}</h2></div><span class="release-version">${esc(VERSION)}</span></header>
+  const tarj = (r, i, tit, d) => `<a class="home-shortcut" href="#/${r}">${ico(i)}<span><b>${esc(t(tit))}</b><small>${esc(t(d))}</small></span>${ico('back')}</a>`;
+  return `<section class="home home-dashboard"><header class="home-welcome"><div class="home-welcome-copy"><p class="hola">${esc(t('Hola'))}, ${esc(nombre)}</p><h1>${esc(t('¿Qué hacemos hoy?'))}</h1><p class="home-description">${esc(t('Tu espacio para crear, probar y organizar proyectos.'))}</p></div>
+      <div class="home-actions"><button class="home-action home-action-primary" type="button" data-home="nuevo">${ico('plus')}<span>${esc(t('Nuevo proyecto'))}</span></button><button class="home-action" type="button" data-home="importar">${ico('file')}<span>${esc(t('Importar'))}</span></button><a class="home-action" href="#/proyectos">${ico('folder')}<span>${esc(t('Mis proyectos'))}</span></a></div></header>
+    <section class="home-recent" aria-label="${esc(t('Continúa donde lo dejaste'))}"><div class="home-section-head"><h2>${esc(t('Continúa donde lo dejaste'))}</h2><a href="#/proyectos">${esc(t('Mis proyectos'))}${ico('back')}</a></div>
+      <div id="cont" class="home-recent-content" aria-live="polite" aria-busy="true"></div></section>
+    <div id="estado" class="home-status estado" aria-live="polite"></div>
+    <nav class="home-shortcuts" aria-label="${esc(t('Navegación'))}">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar')}</nav>
+    <details class="release-board" aria-labelledby="release-title"><summary class="board-head"><span><small>${esc(t('ESTADO DEL PROYECTO'))}</small><b id="release-title">${esc(t('Novedades y seguimiento'))}</b></span><span class="release-summary-end"><span class="release-version">${esc(VERSION)}</span>${ico('back')}</span></summary>
       <div class="board-grid">${bloqueTablero('Corregido', 'board-fixed', TABLERO_VERSION.corregido, t)}${bloqueTablero('Nuevo', 'board-new', TABLERO_VERSION.nuevo, t)}${bloqueTablero('Incidencias conocidas', 'board-issues', TABLERO_VERSION.incidencias, t)}${bloqueTablero('En curso', 'board-progress', TABLERO_VERSION.enCurso, t)}</div>
-    </section>
-    <div id="cont"></div><div id="estado" class="estado"></div></section>`;
+    </details></section>`;
 }
 
 export default {
@@ -137,12 +141,28 @@ export default {
     const inicio = el => {
       const u = cuenta()?.usuario(); el.innerHTML = homeHTML(u?.nombre || u?.email?.split('@')[0] || t('Invitado'), t);
       (async () => {
-        const [docs, st] = await Promise.all([datos.list(), datos.status()]), c = $('#cont'), s = $('#estado'); if (!c || !s) return;
-        if (docs[0]) c.innerHTML = `<a class="cont" href="#/ide/${esc(docs[0].id)}"><small>${esc(t('Continúa donde lo dejaste'))}</small><b>${esc(docs[0].name)}</b><span>${esc(new Date(docs[0].ts).toLocaleString())}</span></a>`;
+        const [docs, st] = await Promise.all([datos.list(), datos.status()]), c = el.querySelector('#cont'), s = el.querySelector('#estado'); if (!c || !s) return;
+        const visibles = docs.filter(d => d.name !== META && !d.name.endsWith('/' + META)), ultimo = datos.setting('ide_ultimo');
+        const reciente = visibles.find(d => String(d.id) === String(ultimo)) || visibles[0];
+        if (reciente) c.innerHTML = `<a class="home-recent-card" href="#/ide/${esc(reciente.id)}"><span class="home-recent-icon">${ico('file')}</span><span class="home-recent-details"><b>${esc(reciente.name)}</b><small>${esc(new Date(reciente.ts).toLocaleString())}</small></span><span class="home-recent-open">${ico('play')}<span>${esc(t('Abrir el IDE'))}</span></span></a>`;
+        else c.innerHTML = `<div class="home-empty"><span class="home-empty-icon">${ico('folder')}</span><p>${esc(t('Todavía no tienes archivos'))}</p></div>`;
+        c.setAttribute('aria-busy', 'false');
         s.innerHTML = `<span class="badge">${esc(t(st.sesion ? 'Con sesión' : 'Modo sin cuenta'))}</span>` + (st.pendientes && st.sesion ? `<button class="btn" data-a="sync">${ico('sync')}${esc(st.pendientes + ' ' + t('por subir'))}</button>` : '');
-        if (app.has('plazos')) { const pz = await app.use('plazos').proximo(); if (pz) { const cab = s.closest('section')?.querySelector('header'), html = `<a class="badge plazo-${pz.estado}" href="#/plazos">${ico('cal')} ${esc(pz.nombre)} · ${esc(pz.texto)}</a>`; cab ? cab.insertAdjacentHTML('afterend', html) : s.insertAdjacentHTML('beforeend', html); } }
+        if (app.has('plazos')) { const pz = await app.use('plazos').proximo(); if (pz) s.insertAdjacentHTML('beforeend', `<a class="badge plazo-${pz.estado}" href="#/plazos">${ico('cal')} ${esc(pz.nombre)} · ${esc(pz.texto)}</a>`); }
       })();
-      const click = async e => { if (e.target.closest('[data-a=sync]')) { const r = await datos.sync(); app.toast(t(r.ok ? 'Sincronizado' : 'No se pudo sincronizar')); const cf = r.conflictos || []; if (cf.length) setTimeout(() => app.toast(cf.length === 1 ? t('Cambios en otro dispositivo: se guardó una copia de la nube como «{n}»').replace('{n}', cf[0].name) : t('Se guardaron {n} copias por cambios en otro dispositivo (busca «conflicto» en Mis proyectos)').replace('{n}', cf.length), 9000), 1800); app.render(); } };
+      const click = async e => {
+        if (e.target.closest('[data-a=sync]')) { const r = await datos.sync(); app.toast(t(r.ok ? 'Sincronizado' : 'No se pudo sincronizar')); const cf = r.conflictos || []; if (cf.length) setTimeout(() => app.toast(cf.length === 1 ? t('Cambios en otro dispositivo: se guardó una copia de la nube como «{n}»').replace('{n}', cf[0].name) : t('Se guardaron {n} copias por cambios en otro dispositivo (busca «conflicto» en Mis proyectos)').replace('{n}', cf.length), 9000), 1800); app.render(); return; }
+        const b = e.target.closest('[data-home]'); if (!b) return;
+        if (b.dataset.home === 'nuevo') { if (app.has('creador')) app.use('creador').nuevo(); else app.navigate('ide'); }
+        else if (b.dataset.home === 'importar') {
+          if (!app.has('archivos')) { app.navigate('proyectos'); return; }
+          b.disabled = true;
+          try {
+            const archivos = app.use('archivos'), resultado = await archivos.elegirYImportar();
+            if (resultado) { archivos.informe(resultado); if (resultado.creados.length) app.render(); }
+          } finally { b.disabled = false; }
+        }
+      };
       el.addEventListener('click', click); return () => el.removeEventListener('click', click);
     };
     return { dialogo, confirmar, menu, hoja, modo, badge, ico, _inicio: inicio };

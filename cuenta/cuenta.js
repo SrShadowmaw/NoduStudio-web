@@ -119,21 +119,26 @@ export default {
     /* ---------- Pantalla de acceso ---------- */
     function login(el) {
       let vista = 'inicio', tipo = 'entrar';
+      const escapar = k => esc(t(k));
+      const escaparHtml = v => esc(v);
+      const showcase = `<aside class="auth-showcase"><div class="auth-brand"><img class="logo-marca" src="assets/iconos/marca.png" alt="" width="132" height="78"><span>${escaparHtml(APP.nombre)}</span></div><p class="auth-tagline">${escapar('Programa, comparte y aprende')}</p>
+        <div class="auth-art" aria-hidden="true"><div class="auth-art-top"><span></span><span></span><span></span><i>main.js</i></div><div class="auth-code"><span class="auth-line">01</span><code><b>const</b> project = <em>"NoduStudio"</em>;</code><span class="auth-line">02</span><code><b>function</b> create() {</code><span class="auth-line">03</span><code>&nbsp;&nbsp;<b>return</b> true;</code><span class="auth-line">04</span><code>}</code></div></div></aside>`;
+      const envoltura = html => `<section class="auth"><div class="auth-shell">${showcase}<div class="auth-panel">${html}</div></div></section>`;
       const pinta = () => {
         el.innerHTML = vista === 'inicio'
-          ? `<section class="auth"><div class="auth-card"><img class="logo-marca" src="assets/iconos/marca.png" alt="" width="132" height="78"><h1>${esc(APP.nombre)}</h1><p class="sub">${esc(t('Programa, comparte y aprende'))}</p>
-              <button class="btn btn-claro" data-a="google">${G}${esc(t('Continuar con Google'))}</button>
-              <button class="btn i" data-a="correo">${ico('mail')}${esc(t('Continuar con correo'))}</button>
-              <div class="sep"><span>${esc(t('o'))}</span></div>
-              <button class="btn btn-ghost" data-a="invitado">${esc(t('Entrar sin cuenta'))}</button>
-              <p class="mini">${esc(t('Sin cuenta, tus proyectos se guardan solo en este dispositivo.'))}</p>
-              <p class="mini legal-min">${esc(t('Al continuar aceptas los {t} y la {p}')).replace('{t}', `<a href="#/legal/terminos">${esc(t('Términos'))}</a>`).replace('{p}', `<a href="#/legal/privacidad">${esc(t('Política de privacidad'))}</a>`)}</p></div></section>`
-          : `<section class="auth"><form class="auth-card" data-f><div class="tabs2"><button type="button" data-t="entrar" class="${tipo === 'entrar' ? 'on' : ''}">${esc(t('Entrar'))}</button><button type="button" data-t="nuevo" class="${tipo === 'nuevo' ? 'on' : ''}">${esc(t('Crear cuenta'))}</button></div>
-              ${tipo === 'nuevo' ? `<label class="l" for="n">${esc(t('Nombre de usuario'))}</label><input class="campo" id="n" maxlength="30" autocomplete="nickname">` : ''}
-              <label class="l" for="e">${esc(t('Correo'))}</label><input class="campo" id="e" type="email" autocomplete="email" required>
-              <label class="l" for="c">${esc(t('Contraseña'))}</label><input class="campo" id="c" type="password" minlength="6" autocomplete="${tipo === 'nuevo' ? 'new-password' : 'current-password'}" required>
-              <p class="err" id="err"></p><button class="btn btn-primario" id="ok">${esc(t(tipo === 'nuevo' ? 'Crear cuenta' : 'Entrar'))}</button>
-              ${tipo === 'entrar' ? `<button type="button" class="enlace" data-a="olvido">${esc(t('Olvidé mi contraseña'))}</button>` : ''}<button type="button" class="enlace" data-a="atras">${esc(t('Volver'))}</button></form></section>`;
+          ? envoltura(`<div class="auth-card"><h1>${escapar('Iniciar sesión o crear cuenta')}</h1>
+              <button class="btn btn-claro auth-google" data-a="google">${G}${escapar('Continuar con Google')}</button>
+              <button class="btn i auth-email" data-a="correo">${ico('mail')}${escapar('Continuar con correo')}</button>
+              <div class="sep"><span>${escapar('o')}</span></div>
+              <button class="btn auth-local" data-a="invitado">${ico('user')}${escapar('Entrar sin cuenta')}</button>
+              <p class="mini auth-local-note">${escapar('Sin cuenta, tus proyectos se guardan solo en este dispositivo.')}</p>
+              <p class="mini legal-min">${escapar('Al continuar aceptas los {t} y la {p}').replace('{t}', `<a href="#/legal/terminos">${escapar('Términos')}</a>`).replace('{p}', `<a href="#/legal/privacidad">${escapar('Política de privacidad')}</a>`)}</p></div>`)
+          : envoltura(`<form class="auth-card" data-f><h1>${escapar('Iniciar sesión o crear cuenta')}</h1><div class="tabs2"><button type="button" data-t="entrar" class="${tipo === 'entrar' ? 'on' : ''}">${escapar('Entrar')}</button><button type="button" data-t="nuevo" class="${tipo === 'nuevo' ? 'on' : ''}">${escapar('Crear cuenta')}</button></div>
+              ${tipo === 'nuevo' ? `<label class="l" for="n">${escapar('Nombre de usuario')}</label><input class="campo" id="n" maxlength="30" autocomplete="nickname">` : ''}
+              <label class="l" for="e">${escapar('Correo')}</label><input class="campo" id="e" type="email" autocomplete="email" required>
+              <label class="l" for="c">${escapar('Contraseña')}</label><input class="campo" id="c" type="password" minlength="6" autocomplete="${tipo === 'nuevo' ? 'new-password' : 'current-password'}" required>
+              <p class="err" id="err" role="alert"></p><button class="btn btn-primario" id="ok">${escapar(tipo === 'nuevo' ? 'Crear cuenta' : 'Entrar')}</button>
+              ${tipo === 'entrar' ? `<button type="button" class="enlace" data-a="olvido">${escapar('Olvidé mi contraseña')}</button>` : ''}<button type="button" class="enlace" data-a="atras">${escapar('Volver')}</button></form>`);
       };
       const click = async e => {
         const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
