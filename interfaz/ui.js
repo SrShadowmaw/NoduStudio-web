@@ -42,6 +42,8 @@ export const TABLERO_VERSION = {
     'Borrar una carpeta envía su contenido agrupado a la papelera y conserva las rutas al restaurarlo.'
   ],
   nuevo: [
+    'Inicio renovado para continuar proyectos recientes y acceder rápidamente a crear, importar y abrir proyectos.',
+    'Acceso rediseñado y adaptable, con Google, correo y modo sin cuenta.',
     'Explorador de archivos plegable con acciones para crear, renombrar, duplicar y borrar.',
     'Visor de arquitectura con resumen de carpetas, archivos y lenguajes del proyecto.',
     'Panel lateral en pantallas grandes y hoja inferior en móvil.',
