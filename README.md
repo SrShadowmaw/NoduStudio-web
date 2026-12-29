@@ -1,6 +1,6 @@
 # NoduStudio Web
 
-**Versión publicada: NoduStudio 1.1.4 Beta** (29 de diciembre de 2026).
+**Versión publicada: NoduStudio 1.1.5 Beta** (29 de diciembre de 2026).
 
 Aplicación: https://srshadowmaw.github.io/NoduStudio-web/
 
@@ -8,6 +8,23 @@ Este repositorio contiene los archivos estáticos que sirven GitHub Pages. El
 código fuente completo y las pruebas se mantienen en el repositorio privado
 `NoduStudio-privado`; los archivos de la app entregados al navegador son
 públicos e inspeccionables.
+
+## Novedades de 1.1.5 Beta
+
+- Asistente opcional para OpenAI, Claude y Gemini con la clave API y el modelo
+  elegidos por cada usuario; las solicitudes van directamente al proveedor.
+- La clave no se guarda ni se envía a servidores de NoduStudio. Permanece en
+  memoria de esta pestaña; el código de la app puede acceder a ella mientras se
+  usa, así que se recomienda una clave restringida.
+- El historial conversacional se mantiene solo en memoria de la pestaña. La API
+  puede facturarse por separado de las suscripciones web.
+- El archivo actual del IDE solo se adjunta si el usuario lo marca. Incluye
+  acceso al asistente desde Inicio y desde la barra de herramientas del editor.
+- Interfaz traducida a los siete idiomas y accesible en móvil.
+
+Algunos proveedores pueden bloquear solicitudes directas desde el navegador
+por sus políticas CORS. El asistente está sujeto a la disponibilidad del API,
+permisos de la clave y tarifas del proveedor.
 
 ## Novedades de 1.1.4 Beta
 

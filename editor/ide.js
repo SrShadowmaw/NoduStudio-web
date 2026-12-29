@@ -41,7 +41,7 @@ export default {
     async function ide(el, ctx) {
       let activo = true, doc = null, lang = 'txt', abiertos = (datos.setting('ide_abiertos') || []).slice(), vivo = null, detach = null, rf, tpv, pendiente = false, mm = null;
       el.innerHTML = `<div class="ide"><div class="ide-bar"><div class="ide-tabs" role="tablist"></div><button class="ib" data-a="nuevo" aria-label="${esc(t('Nuevo archivo'))}">${ico('plus')}</button></div>
-        <div class="ide-sub"><button class="ide-tool" data-a="archivos" aria-expanded="false">${ico('folder')}<span>${esc(t('Archivos'))}</span></button><span class="ide-estado"></span><span class="grow"></span><button class="ib" data-a="insertar" aria-label="${esc(t('Insertar'))}">${ico('sym')}</button><button class="ib" data-a="buscar" aria-label="${esc(t('Buscar'))}">${ico('search')}</button><button class="ib" data-a="run" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button><button class="ib" data-a="mas" aria-label="${esc(t('Más'))}">${ico('dots')}</button></div>
+        <div class="ide-sub"><button class="ide-tool" data-a="archivos" aria-expanded="false">${ico('folder')}<span>${esc(t('Archivos'))}</span></button><span class="ide-estado"></span><span class="grow"></span>${app.has('ia') ? `<button class="ib" data-a="ia" aria-label="${esc(t('Asistente IA'))}" title="${esc(t('Preguntar al asistente sobre este archivo'))}">${ico('wand')}</button>` : ''}<button class="ib" data-a="insertar" aria-label="${esc(t('Insertar'))}">${ico('sym')}</button><button class="ib" data-a="buscar" aria-label="${esc(t('Buscar'))}">${ico('search')}</button><button class="ib" data-a="run" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button><button class="ib" data-a="mas" aria-label="${esc(t('Más'))}">${ico('dots')}</button></div>
         <div class="ide-find" hidden><input class="campo f-q" placeholder="${esc(t('Buscar'))}" aria-label="${esc(t('Buscar'))}"><input class="campo f-r" placeholder="${esc(t('Reemplazar por'))}" aria-label="${esc(t('Reemplazar por'))}">
           <label class="f-rx"><input type="checkbox" class="f-x"> ${esc(t('Expresión regular'))}</label><button class="btn" data-a="f-sig">${esc(t('Siguiente'))}</button><button class="btn" data-a="f-rep">${esc(t('Reemplazar'))}</button><button class="btn" data-a="f-todo">${esc(t('Todo'))}</button><button class="btn" data-a="f-todos">${esc(t('En todos los archivos'))}</button><button class="ib" data-a="f-x" aria-label="${esc(t('Cerrar'))}">${ico('x')}</button><span class="f-n"></span></div><div class="f-res" hidden></div>
         <div class="ide-main"><aside class="ide-files" aria-label="${esc(t('Archivos del proyecto'))}">
@@ -254,6 +254,7 @@ export default {
         else if (x) { e.stopPropagation(); const id = +x.dataset.x || x.dataset.x; abiertos = abiertos.filter(i => i !== id); datos.setSetting('ide_abiertos', abiertos); if (doc && id === doc.id) await siguiente(); else tabs(); }
         else if (tb) abrir(+tb.dataset.id || tb.dataset.id);
         else if (a === 'run') ejecutar();
+        else if (a === 'ia' && doc && app.has('ia')) { await guardar(); app.use('ia').abrir({ nombre: doc.name, texto: ta.value }); }
         else if (a === 'insertar') abrirInsertar(); else if (a === 'buscar') abrirBuscar(); else if (a === 'f-sig') buscaSig(); else if (a === 'f-rep') reemplazar(); else if (a === 'f-todo') todo(); else if (a === 'f-todos') buscaTodos(); else if (a === 'f-x') { f.bar.hidden = true; f.res.hidden = true; ta.focus(); }
         else if (a === 'cerrarpv') { vivo?.stop(); pv.hidden = true; root.classList.remove('con-pv'); }
         else if (a === 'nuevo' && arch()) { const n = await arch().pedirNombre(); if (n) { const d = await arch().nuevo({ nombre: n }); if (d) abrir(d.id); } }
@@ -266,7 +267,7 @@ export default {
           { ico: 'file', txt: 'Exportar este archivo', fn: () => arch()?.exportarArchivo(doc) },
           { ico: 'edit', txt: 'Renombrar', fn: async () => { const n = await arch()?.pedirNombre(doc.name, 'Renombrar'); if (n) { await guardar(); await arch().renombrar(doc.id, n); abrir(doc.id); } } },
           { ico: 'trash', txt: 'Eliminar', peligro: true, fn: async () => { if (await ui().confirmar('¿Eliminar este archivo?', 'Eliminar', true)) { await arch().borrar(doc.id); abiertos = abiertos.filter(i => i !== doc.id); doc = null; await siguiente(); } } },
-          { ico: 'folder', txt: 'Mis proyectos', ruta: 'proyectos' }] });
+          { ico: 'wand', txt: 'Asistente IA', ruta: 'ia' }, { ico: 'folder', txt: 'Mis proyectos', ruta: 'proyectos' }] });
       };
       el.addEventListener('click', click);
       const off = bus.on('datos:saved', ({ id }) => { if (doc && id === doc.id && !pendiente) estado.textContent = t('Guardado'); else if (doc && id === doc.id) { pendiente = false; estado.textContent = t('Guardado'); } });
