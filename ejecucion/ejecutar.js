@@ -30,10 +30,24 @@ export default {
       let quirks = false, ultimo = null, pila = [], tok = '', corriendo = false, ultLatido = 0, nMsgs = 0, tMsgs = 0, mapa = [], ifr = null, pidiendo = false, vigilante = 0, claveLS = '_', cppAvisado = false;
       const red = () => (datos.setting('preview_red') === 'abierto' ? 'abierto' : 'seguro');
       el.innerHTML = `<div class="pv-bar"><button data-a="back" hidden aria-label="${esc(t('Volver'))}">${ico('back')}</button><button data-a="stop" aria-label="${esc(t('Detener'))}">${ico('stop')}</button><button data-a="run" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button><span class="pv-info"></span>
-        <button class="pv-red" data-a="red"></button><label class="pv-q"><input type="checkbox" data-q> Quirks</label></div><div class="pv-bar2" hidden><button class="pv-red" data-a="dbmodo"></button><button class="pv-red" data-a="dbimp">${esc(t('Importar .sqlite'))}</button><button class="pv-red" data-a="dbexp">${esc(t('Exportar .sqlite'))}</button><button class="pv-red" data-a="dbreset">${esc(t('Reiniciar base'))}</button></div><textarea class="pv-stdin" rows="2" hidden aria-label="${esc(t('Entrada estándar (una línea por lectura)'))}" placeholder="${esc(t('Entrada estándar (una línea por lectura)'))}"></textarea><div class="pv-aviso" role="status" hidden></div><div class="pv-host"></div><div class="cons" aria-label="${esc(t('Consola'))}"></div><form class="pv-sqlrow" hidden><input class="pv-sqlin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="SQL" placeholder="${esc(t('Escribe SQL o un comando (.tables .schema .columns .import .help)'))}"><button class="ib" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button></form>`;
-      const host = el.querySelector('.pv-host'), cons = el.querySelector('.cons'), info = el.querySelector('.pv-info'), aviso = el.querySelector('.pv-aviso'), btnRed = el.querySelector('.pv-red'), btnBack = el.querySelector('[data-a=back]'), stdinEl = el.querySelector('.pv-stdin'), bar2 = el.querySelector('.pv-bar2'), sqlRow = el.querySelector('.pv-sqlrow'), sqlIn = el.querySelector('.pv-sqlin');
-      let stdinKey = '', tStdin = 0, esSql = false, modoDb = datos.setting('sql_modo') === 'proyecto' ? 'proyecto' : 'nueva', claveDb = '_', ultimoDb = null, hist = [], hi = 0, tDb = 0;
+        <button class="pv-red" data-a="red"></button><label class="pv-q"><input type="checkbox" data-q> Quirks</label></div><div class="pv-bar2" hidden><button class="pv-red" data-a="dbmodo"></button><button class="pv-red" data-a="dbimp">${esc(t('Importar .sqlite'))}</button><button class="pv-red" data-a="dbexp">${esc(t('Exportar .sqlite'))}</button><button class="pv-red" data-a="dbreset">${esc(t('Reiniciar base'))}</button></div><textarea class="pv-stdin" rows="2" hidden aria-label="${esc(t('Entrada estándar (una línea por lectura)'))}" placeholder="${esc(t('Entrada estándar (una línea por lectura)'))}"></textarea><div class="pv-aviso" role="status" hidden></div><div class="pv-progreso" role="status" aria-live="polite" hidden><progress max="100"></progress><span></span></div><div class="pv-host"></div><div class="cons" aria-label="${esc(t('Consola'))}"></div><form class="pv-sqlrow" hidden><input class="pv-sqlin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="SQL" placeholder="${esc(t('Escribe SQL o un comando (.tables .schema .columns .import .help)'))}"><button class="ib" aria-label="${esc(t('Ejecutar'))}">${ico('play')}</button></form>`;
+      const host = el.querySelector('.pv-host'), cons = el.querySelector('.cons'), info = el.querySelector('.pv-info'), aviso = el.querySelector('.pv-aviso'), progreso = el.querySelector('.pv-progreso'), barraProgreso = progreso.querySelector('progress'), textoProgreso = progreso.querySelector('span'), btnRed = el.querySelector('.pv-red'), btnBack = el.querySelector('[data-a=back]'), stdinEl = el.querySelector('.pv-stdin'), bar2 = el.querySelector('.pv-bar2'), sqlRow = el.querySelector('.pv-sqlrow'), sqlIn = el.querySelector('.pv-sqlin');
+      let stdinKey = '', tStdin = 0, tCarga = 0, esSql = false, modoDb = datos.setting('sql_modo') === 'proyecto' ? 'proyecto' : 'nueva', claveDb = '_', ultimoDb = null, hist = [], hi = 0, tDb = 0;
       const pintaRed = () => { btnRed.textContent = t(red() === 'abierto' ? 'Red: abierta' : 'Red: segura'); btnRed.classList.toggle('abierta', red() === 'abierto'); }, avisa = x => { aviso.hidden = !x; aviso.textContent = x || ''; };
+      const bytesCarga = n => { const u = ['B', 'KB', 'MB', 'GB']; let i = 0, x = Math.max(0, Number(n) || 0); while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; } return `${x.toFixed(i ? 1 : 0)} ${u[i]}`; };
+      const ocultarCarga = () => { clearTimeout(tCarga); progreso.hidden = true; };
+      const mostrarCarga = d => {
+        clearTimeout(tCarga); progreso.hidden = false;
+        if (d.done) { barraProgreso.setAttribute('value', '100'); textoProgreso.textContent = `${d.v} · 100%`; tCarga = setTimeout(() => { progreso.hidden = true; }, 700); return; }
+        if (d.total > 0 && !d.indeterminate) {
+          const pct = Math.max(0, Math.min(99, Math.round((Number(d.loaded) || 0) * 100 / d.total)));
+          barraProgreso.setAttribute('value', String(pct));
+          textoProgreso.textContent = `${d.v} · ${pct}% (${bytesCarga(d.loaded)} / ${bytesCarga(d.total)})`;
+        } else {
+          barraProgreso.removeAttribute('value');
+          textoProgreso.textContent = `${d.v}${d.loaded > 0 ? ' · ' + bytesCarga(d.loaded) : ''}`;
+        }
+      };
       const mensajes = () => ({ noExiste: t('No existe el archivo'), noCarga: t('No se pudo cargar'), bloqueado: t('Bloqueado en la vista previa'), pistaRed: t('Para permitirlo activa «Red: abierta» en la barra de la vista previa.'), descargas: t('Descargas y ventanas emergentes bloqueadas en la vista previa.'),
         enlaceBloq: t('Enlace bloqueado en la vista previa.'), formulario: t('El formulario no se envía en la vista previa: procesa los datos con JavaScript.'), modales: t('Demasiados avisos seguidos (alert/confirm/prompt): se ignoraron.'),
         bucle: t('Bucle detenido: llevaba más de {n} segundos sin parar (¿bucle infinito?)').replace('{n}', LIMITE_BUCLE_MS / 1000), promesa: t('Promesa rechazada sin capturar'), omitidos: t('Se omitieron {n} mensajes (demasiados por segundo)'), hilo: t('Ejecutándose en un hilo aparte (se puede detener)'), pyCargando: t('Cargando Python (unos 10 MB la primera vez)…'), pyFin: t('Programa terminado'), pyFallo: t('No se pudo cargar Python. Hace falta conexión la primera vez'), pyPaquetes: t('No se pudieron instalar paquetes'), pyEntrada: t('No hay más datos de entrada: escribe una línea por cada input() en el cuadro «Entrada».'), lsGrande: t('localStorage demasiado grande: no se guarda'),
@@ -48,7 +62,7 @@ export default {
         cons.append(div); while (cons.childElementCount > 1000) cons.firstElementChild.remove(); cons.scrollTop = 1e9;
       };
       const nuevoIframe = () => { host.replaceChildren(); const f = document.createElement('iframe'); f.className = 'pv-if'; f.setAttribute('sandbox', 'allow-scripts allow-modals allow-forms'); f.setAttribute('allow', ''); f.setAttribute('referrerpolicy', 'no-referrer'); f.title = t('Vista previa'); host.append(f); return f; };
-      const parar = motivo => { corriendo = false; tok = ''; host.replaceChildren(); ifr = null; info.textContent = ''; avisa(''); if (motivo) entrada({ t: 'error', v: motivo }); };   // quitar el iframe elimina también sus workers
+      const parar = motivo => { corriendo = false; tok = ''; host.replaceChildren(); ifr = null; info.textContent = ''; avisa(''); ocultarCarga(); if (motivo) entrada({ t: 'error', v: motivo }); };   // quitar el iframe elimina también sus workers
       const guardarLS = async d => { if (d && typeof d === 'object' && Object.values(d).every(v => typeof v === 'string') && JSON.stringify(d).length < 200000) await datos.kvSet('preview_ls:' + claveLS, d); };
       const abrirExterno = async url => {
         let u; try { u = new URL(url); } catch (e) { return; } if (!/^https?:$/.test(u.protocol) || pidiendo) return; pidiendo = true;
@@ -80,7 +94,8 @@ export default {
       const msg = e => {
         const d = e.data; if (!ifr || e.source !== ifr.contentWindow || !d || !tok || d.n !== tok || typeof d.t !== 'string') return;
         const ahora = Date.now(); if (ahora - tMsgs > 1000) { tMsgs = ahora; nMsgs = 0; } if (++nMsgs > 800) { parar(t('Detenida: demasiados mensajes')); return; }
-        if (d.t === 'latido') { ultLatido = ahora; avisa(''); } else if (d.t === 'clear') cons.replaceChildren(); else if (d.t === 'ls') guardarLS(d.d); else if (d.t === 'abrir') abrirExterno(String(d.url)); else if (d.t === 'navegar') navegar(String(d.href)); else if (d.t === 'tabla') entradaTabla(d); else if (d.t === 'pide-db') enviarDb(); else if (d.t === 'dbvolcado') guardarDb(d.bytes); else if (TIPOS_OK.includes(d.t) && d.v !== undefined) entrada(d);
+        if (d.t === 'progress') mostrarCarga(d);
+        else if (d.t === 'latido') { ultLatido = ahora; avisa(''); } else if (d.t === 'clear') cons.replaceChildren(); else if (d.t === 'ls') guardarLS(d.d); else if (d.t === 'abrir') abrirExterno(String(d.url)); else if (d.t === 'navegar') navegar(String(d.href)); else if (d.t === 'tabla') entradaTabla(d); else if (d.t === 'pide-db') enviarDb(); else if (d.t === 'dbvolcado') guardarDb(d.bytes); else if (TIPOS_OK.includes(d.t) && d.v !== undefined) { if (d.t === 'error') ocultarCarga(); entrada(d); }
       };
       addEventListener('message', msg);
       vigilante = setInterval(() => { if (!corriendo) return; const sin = Date.now() - ultLatido; if (sin > 12000) parar(t('Detenida: dejó de responder')); else if (sin > 5000) avisa(t('La vista previa no responde. ¿Bucle infinito?')); }, 1000);
@@ -91,7 +106,7 @@ export default {
           if (capa && !(await capa.confirmar(t('El compilador de C/C++ se descarga al ejecutarlo y ocupa unos 95 MB. Necesitas conexión la primera vez.'), t('Continuar'), true))) return;
           cppAvisado = true;
         }
-        ultimo = [doc, todos]; pila = modo === 'nav' ? [...pila, doc.name] : modo === 'mantener' ? pila : [doc.name]; btnBack.hidden = pila.length < 2; cons.replaceChildren(); avisa(''); claveLS = doc.name.includes('/') ? doc.name.split('/')[0] : '_'; pintaRed();
+        ultimo = [doc, todos]; pila = modo === 'nav' ? [...pila, doc.name] : modo === 'mantener' ? pila : [doc.name]; btnBack.hidden = pila.length < 2; cons.replaceChildren(); avisa(''); ocultarCarga(); claveLS = doc.name.includes('/') ? doc.name.split('/')[0] : '_'; pintaRed();
         const token = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join(''), ls = await datos.kvGet('preview_ls:' + claveLS, {});
         esSql = /\.sql$/i.test(doc.name); bar2.hidden = !esSql; sqlRow.hidden = !esSql; if (esSql) { claveDb = claveLS; ultimoDb = null; pintaDb(); }
         const esPy = /\.py$/i.test(doc.name), claveEntrada = esPy ? 'py_stdin:' + doc.name : esCpp ? 'cpp_stdin:' + doc.name : '';

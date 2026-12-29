@@ -216,7 +216,7 @@ body.con-fondo{background:linear-gradient(color-mix(in srgb,var(--bg) calc(var(-
 .plazo-vencido .chip.on{background:var(--error);border-color:var(--error);color:#fff}.plazo-hoy .chip.on,.plazo-pronto .chip.on{background:#e69f00;border-color:#e69f00;color:#1b1b1b}
 
 /* Vista previa aislada: contenedor del iframe, aviso, botón de red y ubicaciones de la consola */
-.pv-host{flex:1;min-height:0;display:flex}.pv-host .pv-if{flex:1;min-height:0;width:100%}.pv-aviso{padding:6px 10px;background:#d9a40033;border-bottom:1px solid #d9a400;font-size:13px}
+.pv-host{flex:1;min-height:0;display:flex}.pv-host .pv-if{flex:1;min-height:0;width:100%}.pv-aviso{padding:6px 10px;background:#d9a40033;border-bottom:1px solid #d9a400;font-size:13px}.pv-progreso{display:grid;grid-template-columns:1fr;gap:4px;padding:6px 10px;border-bottom:1px solid var(--borde);font-size:12px;color:var(--suave)}.pv-progreso[hidden]{display:none}.pv-progreso progress{width:100%;height:8px;accent-color:var(--acento,#1684ff)}
 .pv-bar .pv-red{width:auto;height:auto;font-size:12px;padding:3px 9px;border:1px solid var(--borde);border-radius:999px;background:none;color:var(--suave);cursor:pointer;white-space:nowrap}.pv-bar .pv-red.abierta{border-color:#e69f00;color:#e69f00}
 .cons .loc{background:none;border:0;color:#93c5fd;text-decoration:underline;cursor:pointer;padding:0 0 0 8px;font:inherit}
 

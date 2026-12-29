@@ -202,6 +202,8 @@ export function runtime(CFG) {
   var w = null;
   window.addEventListener('message', function (e) { var d = e.data; if (e.source !== P || !d || d.n !== CFG.n || !w) return; try { w.postMessage(d, d.bytes && d.bytes.buffer ? [d.bytes.buffer] : []); } catch (x) {} });   // órdenes de la pantalla principal (base de datos, consola SQL) hacia el worker
   if (CFG.worker) {
+    var carga = CFG.php && M.phpCargando || CFG.cpp && M.cppCargando || CFG.ts && M.tsCargando || CFG.py && M.pyCargando || CFG.sql && M.sqlCargando;
+    if (carga) envia({ t: 'progress', v: carga, indeterminate: true });
     try {
       var u = URL.createObjectURL(new Blob([CFG.worker.src], { type: 'text/javascript' }));
       w = CFG.worker.type ? new Worker(u, { type: CFG.worker.type }) : new Worker(u);
@@ -230,6 +232,80 @@ export function trazaPython(txt, nombre) {
   }
   return { l: undefined, arch: nombre, corto: corto };
 }
+/** Informa a la interfaz del progreso de una descarga externa desde un Worker. */
+export function reportarProgreso(v, cargado, total, terminado, indeterminado) {
+  var d = { t: 'progress', v: String(v || '') };
+  if (typeof cargado === 'number' && isFinite(cargado)) d.loaded = Math.max(0, cargado);
+  if (typeof total === 'number' && isFinite(total) && total > 0) d.total = total;
+  if (terminado) d.done = true;
+  if (indeterminado) d.indeterminate = true;
+  postMessage(d);
+}
+/** Descarga un script clásico con eventos de bytes y lo carga desde un blob dentro del Worker. */
+export function descargarScriptProgreso(url, etiqueta) {
+  return new Promise(function (resolve, reject) {
+    var xhr = new XMLHttpRequest(), cargado = 0, total = 0;
+    reportarProgreso(etiqueta, 0, 0, false, true);
+    xhr.open('GET', url, true);
+    xhr.onprogress = function (e) { cargado = e.loaded; total = e.lengthComputable ? e.total : 0; reportarProgreso(etiqueta, cargado, total); };
+    xhr.onerror = function () { reject(new Error('NetworkError')); };
+    xhr.onabort = function () { reject(new Error('AbortError')); };
+    xhr.onload = function () {
+      if (!(xhr.status >= 200 && xhr.status < 300) && xhr.status !== 0) { reject(new Error('HTTP ' + xhr.status)); return; }
+      var cuerpo = new Blob([xhr.responseText], { type: 'text/javascript' }), bytes = cuerpo.size, blob = URL.createObjectURL(cuerpo);
+      try {
+        importScripts(blob);
+        reportarProgreso(etiqueta, cargado || bytes, total || bytes, false);
+        resolve();
+      } catch (e) { reject(e); }
+      finally { URL.revokeObjectURL(blob); }
+    };
+    xhr.send();
+  });
+}
+/** Observa las respuestas de fetch de una CDN sin consumirlas ni quitar el soporte de streaming. */
+export function observarDescargas(urls, etiqueta) {
+  var original = self.fetch;
+  if (typeof original !== 'function' || typeof ReadableStream !== 'function' || typeof Response !== 'function') return function () {};
+  var origenes = (urls || []).map(function (u) { try { return new URL(u).origin; } catch (e) { return ''; } }).filter(Boolean), activos = {}, secuencia = 0, restaurado = false;
+  function emitir() {
+    var ids = Object.keys(activos), cargado = 0, total = 0, completo = ids.length > 0;
+    ids.forEach(function (id) { cargado += activos[id].loaded; if (activos[id].total) total += activos[id].total; else completo = false; });
+    reportarProgreso(etiqueta, cargado, completo ? total : 0, false, !completo);
+  }
+  function fetchObservado(input, init) {
+    var url = '';
+    try { url = new URL(String(input && input.url || input), self.location && self.location.href).origin; } catch (e) {}
+    if (!origenes.includes(url)) return original.apply(self, arguments);
+    return original.apply(self, arguments).then(function (response) {
+      if (!response.ok || !response.body) return response;
+      var id = String(++secuencia), total = Number(response.headers.get('content-length')) || 0, lector = response.body.getReader();
+      activos[id] = { loaded: 0, total: total }; emitir();
+      var cuerpo = new ReadableStream({
+        pull: function (control) {
+          return lector.read().then(function (r) {
+            if (r.done) {
+              var cargado = activos[id].loaded;
+              delete activos[id];
+              if (Object.keys(activos).length) emitir(); else reportarProgreso(etiqueta, cargado, total, false);
+              control.close();
+            } else {
+              activos[id].loaded += r.value.byteLength;
+              emitir();
+              control.enqueue(r.value);
+            }
+          }, function (e) { delete activos[id]; control.error(e); });
+        },
+        cancel: function (razon) { delete activos[id]; return lector.cancel(razon); }
+      });
+      var copia = new Response(cuerpo, { status: response.status, statusText: response.statusText, headers: response.headers });
+      Object.defineProperties(copia, { url: { value: response.url }, redirected: { value: response.redirected }, type: { value: response.type } });
+      return copia;
+    });
+  }
+  self.fetch = fetchObservado;
+  return function () { if (!restaurado && self.fetch === fetchObservado) { self.fetch = original; restaurado = true; } };
+}
 /** Corre dentro del Web Worker: carga Pyodide desde CFG.py.url, escribe los archivos del proyecto en su sistema de archivos y ejecuta el código. */
 export function runtimePython(CFG) {
   var M = CFG.msg || {}, lim = limitador(function (o) { postMessage(o); }, 300), PY = CFG.py, cola = String(PY.stdin || '').length ? String(PY.stdin).split('\n') : [];
@@ -237,26 +313,32 @@ export function runtimePython(CFG) {
   lim({ t: 'info', v: M.pyCargando || 'Cargando Python…' });
   setInterval(function () { var om = lim.omitidos(); if (om) postMessage({ t: 'warn', v: '#omitidos:' + om }); }, 1000);
   function falla(e) { postMessage({ t: 'error', v: (M.pyFallo || 'No se pudo cargar Python') + ': ' + String(e && e.message || e) }); }
-  try { importScripts(PY.url + 'pyodide.js'); } catch (e) { falla(e); return; }
-  self.loadPyodide({ indexURL: PY.url }).then(function (py) {
+  var quitarObservador = function () {}, etiqueta = M.pyCargando || 'Cargando Python…';
+  descargarScriptProgreso(PY.url + 'pyodide.js', etiqueta).then(function () {
+    reportarProgreso(etiqueta, 0, 0, false, true);
+    quitarObservador = observarDescargas([PY.url], etiqueta);
+    return self.loadPyodide({ indexURL: PY.url });
+  }).then(function (py) {
     py.setStdout({ batched: function (s) { lim({ t: 'log', v: s }); } });
     py.setStderr({ batched: function (s) { lim({ t: 'warn', v: s }); } });
     py.setStdin({ stdin: function () { return cola.length ? cola.shift() : null; } });
     try { Object.keys(CFG.archivos || {}).forEach(function (n) { var p = n.split('/'); if (p.length > 1) py.FS.mkdirTree('/home/pyodide/' + p.slice(0, -1).join('/')); py.FS.writeFile('/home/pyodide/' + n, CFG.archivos[n]); }); } catch (e) {}
     var fuentes = [PY.codigo]; Object.keys(CFG.archivos || {}).forEach(function (n) { if (/\.py$/.test(n) && n !== PY.nombre) fuentes.push(CFG.archivos[n]); });   // los paquetes (sqlite3, numpy…) también se detectan en los módulos del proyecto
     return fuentes.reduce(function (p, src) { return p.then(function () { return py.loadPackagesFromImports(src); }).catch(function (e) { lim({ t: 'warn', v: (M.pyPaquetes || 'No se pudieron instalar paquetes') + ': ' + String(e && e.message || e) }); }); }, Promise.resolve()).then(function () {
+      quitarObservador();
+      reportarProgreso(etiqueta, 0, 0, true);
       return py.runPythonAsync(PY.codigo).then(function () { lim({ t: 'info', v: M.pyFin || 'Programa terminado' }); }, function (e) {
         var txt = String(e && e.message || e), z = trazaPython(txt, PY.nombre); if (z.arch !== PY.nombre) z.arch = (PY.base || '') + z.arch;
         postMessage({ t: 'error', v: txt.trim().slice(-3000) + (/EOFError/.test(txt) ? '\n' + (M.pyEntrada || '') : ''), l: z.l, arch: z.arch });
       });
     });
-  }).catch(falla);
+  }).catch(function (e) { quitarObservador(); falla(e); });
 }
 /** Transpila TypeScript sin comprobar tipos; el código resultante corre en el Worker y se puede detener. */
 export function runtimeTypeScript(CFG) {
-  var M = CFG.msg || {}, src = CFG.ts.codigo, nombre = CFG.ts.nombre;
-  try { importScripts(CFG.ts.url); } catch (e) { postMessage({ t: 'error', v: (M.tsFallo || 'No se pudo cargar TypeScript') + ': ' + String(e && e.message || e), arch: nombre }); return; }
-  try {
+  var M = CFG.msg || {}, src = CFG.ts.codigo, nombre = CFG.ts.nombre, etiqueta = M.tsCargando || 'Cargando TypeScript…';
+  descargarScriptProgreso(CFG.ts.url, etiqueta).then(function () {
+    reportarProgreso(etiqueta, 0, 0, true);
     var r = ts.transpileModule(src, { fileName: nombre, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, strict: false, sourceMap: false } });
     var errores = (r.diagnostics || []).filter(function (d) { return d.category === ts.DiagnosticCategory.Error; });
     if (errores.length) {
@@ -268,16 +350,22 @@ export function runtimeTypeScript(CFG) {
     }
     if (r.outputText.trim()) (0, eval)(r.outputText + '\n//# sourceURL=' + nombre.replace(/[\r\n*]/g, '_'));
     postMessage({ t: 'info', v: M.tsFin || 'TypeScript ejecutado (sin comprobación de tipos)' });
-  } catch (e) { postMessage({ t: 'error', v: String(e && e.message || e), arch: nombre }); }
+  }).catch(function (e) { postMessage({ t: 'error', v: (M.tsFallo || 'No se pudo cargar TypeScript') + ': ' + String(e && e.message || e), arch: nombre }); });
 }
 /** Ejecuta PHP CLI en PHP.wasm dentro del Worker; los archivos del proyecto quedan en /project. */
 export function runtimePhp(CFG) {
   var M = CFG.msg || {}, P = CFG.php;
   function salida(v, t) { if (v) postMessage({ t: t, v: String(v).slice(0, 4000), arch: P.nombre }); }
   function ruta(n) { return '/project/' + String(n).replace(/^\/+/, '').split('/').filter(function (p) { return p && p !== '.' && p !== '..'; }).join('/'); }
-  self.postMessage({ t: 'info', v: M.phpCargando || 'Cargando PHP WebAssembly…' });
+  var etiqueta = M.phpCargando || 'Cargando PHP WebAssembly…', quitarObservador = function () {};
+  reportarProgreso(etiqueta, 0, 0, false, true);
+  self.postMessage({ t: 'info', v: etiqueta });
   Promise.all([import(P.universal), import(P.web)]).then(async function (mods) {
-    var php = new mods[0].PHP(await mods[1].loadWebRuntime(P.version));
+    quitarObservador = observarDescargas([P.universal, P.web], etiqueta);
+    var runtime = await mods[1].loadWebRuntime(P.version);
+    quitarObservador();
+    reportarProgreso(etiqueta, 0, 0, true);
+    var php = new mods[0].PHP(runtime);
     var archivos = { ...(CFG.archivos || {}), [P.nombre]: P.codigo }, rutas = Object.keys(archivos), directorios = new Set(['/project']);
     rutas.forEach(function (n) {
       var partes = ruta(n).split('/'); partes.pop(); var dir = '';
@@ -293,14 +381,18 @@ export function runtimePhp(CFG) {
       postMessage({ t: 'error', v: err.slice(-4000), l: m ? +m[2] : undefined, arch: archivo });
     } else self.postMessage({ t: 'info', v: M.phpFin || 'Programa PHP terminado' });
     if (typeof php.exit === 'function') php.exit();
-  }).catch(function (e) { postMessage({ t: 'error', v: (M.phpFallo || 'No se pudo cargar o ejecutar PHP') + ': ' + String(e && e.message || e), arch: P.nombre }); });
+  }).catch(function (e) { quitarObservador(); postMessage({ t: 'error', v: (M.phpFallo || 'No se pudo cargar o ejecutar PHP') + ': ' + String(e && e.message || e), arch: P.nombre }); });
 }
 /** Compila C/C++ en el navegador y ejecuta el WASM con una implementación WASI. */
 export function runtimeCpp(CFG) {
-  var M = CFG.msg || {}, C = CFG.cpp, stdout = '', stderr = '', decOut = new TextDecoder(), decErr = new TextDecoder();
-  self.postMessage({ t: 'info', v: M.cppCargando || 'Descargando el compilador C/C++ (aprox. 95 MB la primera vez)…' });
+  var M = CFG.msg || {}, C = CFG.cpp, stdout = '', stderr = '', decOut = new TextDecoder(), decErr = new TextDecoder(), etiqueta = M.cppCargando || 'Descargando el compilador C/C++ (aprox. 95 MB la primera vez)…', quitarObservador = function () {};
+  reportarProgreso(etiqueta, 0, 0, false, true);
+  self.postMessage({ t: 'info', v: etiqueta });
   Promise.all([import(C.compilador), import(C.wasi)]).then(async function (mods) {
+    quitarObservador = observarDescargas([C.compilador, C.wasi], etiqueta);
     var compilado = await mods[0].compile({ source: C.codigo, fileName: C.nombre, flags: [C.tipo === 'c' ? '-std=c17' : '-std=c++20'], extraFiles: CFG.archivos || {} });
+    quitarObservador();
+    reportarProgreso(etiqueta, 0, 0, true);
     var diag = String(compilado.compileOutput || '').split('\n').filter(Boolean), errores = /\b(?:fatal )?error:/.test(compilado.compileOutput || ''), informoError = false;
     diag.slice(0, 20).forEach(function (linea) {
       var m = /^(.*?):(\d+):\d+:\s*(warning|error):/.exec(linea), archivo = m && (m[1] === C.nombre || CFG.archivos && CFG.archivos[m[1]] !== undefined) ? m[1] : C.nombre;
@@ -319,7 +411,7 @@ export function runtimeCpp(CFG) {
     if (stdout) self.postMessage({ t: 'log', v: stdout.slice(0, 4000), arch: C.nombre });
     if (stderr) self.postMessage({ t: 'error', v: stderr.slice(-4000), arch: C.nombre });
     else self.postMessage({ t: 'info', v: M.cppFin || 'Programa C/C++ terminado' });
-  }).catch(function (e) { self.postMessage({ t: 'error', v: String(e && e.message || e), arch: C.nombre }); });
+  }).catch(function (e) { quitarObservador(); self.postMessage({ t: 'error', v: String(e && e.message || e), arch: C.nombre }); });
 }
 /** Separa un script SQL en sentencias [{ sql, linea }] (línea = donde empieza). Respeta textos, identificadores, comentarios y los CREATE TRIGGER (BEGIN…END con CASE…END dentro). */
 export function partirSql(txt) {
@@ -446,11 +538,22 @@ export function runtimeSql(CFG) {
     limites(); ejecutar(SQ.codigo, false); while (cola.length) orden(cola.shift());
   }
   self.onmessage = function (e) { var d = e.data; if (!d) return; if (d.t === 'db') abrir(d.bytes || null); else if (d.t === 'sql') { if (DB) orden(d.sql); else cola.push(d.sql); } };
-  try { importScripts(SQ.url + 'sql-wasm.js'); } catch (e) { postMessage({ t: 'error', v: (M.sqlFallo || 'No se pudo cargar SQLite') + ': ' + String(e && e.message || e) }); return; }
-  self.initSqlJs({ locateFile: function (f) { return SQ.url + f; } }).then(function (s) { SQL = s; postMessage({ t: 'pide-db' }); }).catch(function (e) { postMessage({ t: 'error', v: (M.sqlFallo || 'No se pudo cargar SQLite') + ': ' + String(e && e.message || e) }); });
+  var etiqueta = M.sqlCargando || 'Cargando SQLite…', quitarObservador = function () {};
+  descargarScriptProgreso(SQ.url + 'sql-wasm.js', etiqueta).then(function () {
+    reportarProgreso(etiqueta, 0, 0, false, true);
+    quitarObservador = observarDescargas([SQ.url], etiqueta);
+    return self.initSqlJs({ locateFile: function (f) { return SQ.url + f; } });
+  }).then(function (s) {
+    SQL = s;
+    quitarObservador();
+    reportarProgreso(etiqueta, 0, 0, true);
+    postMessage({ t: 'pide-db' });
+  }).catch(function (e) { quitarObservador(); postMessage({ t: 'error', v: (M.sqlFallo || 'No se pudo cargar SQLite') + ': ' + String(e && e.message || e) }); });
 }
 const nl = s => (s.match(/\n/g) || []).length;
-const fuente = [fmt, limitador, instalarConsola, instalarFetch].map(String).join('\n'), fuentePy = [fmt, limitador, instalarConsola, trazaPython].map(String).join('\n'), fuenteSql = [fmt, limitador, instalarConsola, partirSql, csvAFilas].map(String).join('\n');
+const fuente = [fmt, limitador, instalarConsola, instalarFetch].map(String).join('\n'), fuenteCarga = [reportarProgreso, descargarScriptProgreso, observarDescargas].map(String).join('\n'),
+  fuentePy = [fmt, limitador, instalarConsola, reportarProgreso, descargarScriptProgreso, observarDescargas, trazaPython].map(String).join('\n'),
+  fuenteSql = [fmt, limitador, instalarConsola, reportarProgreso, descargarScriptProgreso, observarDescargas, partirSql, csvAFilas].map(String).join('\n');
 const runtimeFuente = cfg => fuente + ';\n(' + String(runtime) + ')(' + jsonSeguro(cfg) + ');';
 
 /* ============ Construcción del documento ============ */
@@ -504,20 +607,20 @@ export function construir(doc, todos = [], o = {}) {
     return { ...ensamblar([{ cuerpo: DT + cabeza(cfg) + '<script>', arch: null }, { cuerpo: sinCierre(guardado(s), 'script'), arch: doc.name, origen: 1 }, { cuerpo: '</script>', arch: null }]), modo: 'iframe', cfg };
   }
   if (x === 'ts') {
-    const ts = { url: TYPESCRIPT_URL, codigo: s, nombre: doc.name }, arr = [fuente, ';\n(' + String(runtimeWorker) + ')(' + jsonSeguro({ archivos, msg: cfg.msg, base }) + ');\n(' + String(runtimeTypeScript) + ')(' + jsonSeguro({ ts, msg: cfg.msg }) + ');\n'].join('\n'), c2 = { ...cfg, ts, worker: { src: arr, base: 0 } };
+    const ts = { url: TYPESCRIPT_URL, codigo: s, nombre: doc.name }, arr = [fuenteCarga, fuente, ';\n(' + String(runtimeWorker) + ')(' + jsonSeguro({ archivos, msg: cfg.msg, base }) + ');\n(' + String(runtimeTypeScript) + ')(' + jsonSeguro({ ts, msg: cfg.msg }) + ');\n'].join('\n'), c2 = { ...cfg, ts, worker: { src: arr, base: 0 } };
     return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).tsCargando || 'Cargando TypeScript…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
   }
   if (x === 'php') {
     const arch = {}; let total = 0;
     for (const [n, tx] of Object.entries(proyecto)) if (total + tx.length <= MAX_ARCHIVOS_BYTES) { arch[n] = tx; total += tx.length; }
-    const php = { universal: PHP_UNIVERSAL_URL, web: PHP_WEB_URL, version: PHP_VERSION, nombre: doc.name, codigo: s }, src = `import { PHP } from ${JSON.stringify(PHP_UNIVERSAL_URL)};\nimport { loadWebRuntime } from ${JSON.stringify(PHP_WEB_URL)};\n(${String(runtimePhp)})(${jsonSeguro({ archivos: arch, php, msg: cfg.msg })});\n`;
+    const php = { universal: PHP_UNIVERSAL_URL, web: PHP_WEB_URL, version: PHP_VERSION, nombre: doc.name, codigo: s }, src = `${fuenteCarga};\nimport { PHP } from ${JSON.stringify(PHP_UNIVERSAL_URL)};\nimport { loadWebRuntime } from ${JSON.stringify(PHP_WEB_URL)};\n(${String(runtimePhp)})(${jsonSeguro({ archivos: arch, php, msg: cfg.msg })});\n`;
     const c2 = { ...cfg, php, worker: { src, base: 0, type: 'module' } };
     return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).phpCargando || 'Cargando PHP WebAssembly…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
   }
   if (['c', 'cpp', 'cc', 'cxx'].includes(x)) {
     const arch = {}; let total = 0;
     for (const [n, tx] of Object.entries(proyecto)) if (n !== doc.name && total + tx.length <= MAX_ARCHIVOS_BYTES) { arch[n] = tx; total += tx.length; }
-    const cpp = { compilador: BROWSERCC_URL, wasi: WASI_SHIM_URL, tipo: x === 'c' ? 'c' : 'cpp', nombre: doc.name, codigo: s, stdin: String(o.stdin || '') }, src = `import { compile } from ${JSON.stringify(BROWSERCC_URL)};\nimport { WASI, File, OpenFile, ConsoleStdout } from ${JSON.stringify(WASI_SHIM_URL)};\n(${String(runtimeCpp)})(${jsonSeguro({ archivos: arch, cpp, msg: cfg.msg })});\n`;
+    const cpp = { compilador: BROWSERCC_URL, wasi: WASI_SHIM_URL, tipo: x === 'c' ? 'c' : 'cpp', nombre: doc.name, codigo: s, stdin: String(o.stdin || '') }, src = `${fuenteCarga};\nimport { compile } from ${JSON.stringify(BROWSERCC_URL)};\nimport { WASI, File, OpenFile, ConsoleStdout } from ${JSON.stringify(WASI_SHIM_URL)};\n(${String(runtimeCpp)})(${jsonSeguro({ archivos: arch, cpp, msg: cfg.msg })});\n`;
     const c2 = { ...cfg, cpp, worker: { src, base: 0, type: 'module' } };
     return { ...ensamblar([{ cuerpo: DT + cabeza(c2) + '<body style="font:15px system-ui;padding:20px;color:#888">' + esc((o.msg || {}).cppCargando || 'Cargando el compilador C/C++…') + '</body>', arch: null }]), mapa: [{ desde: 1, hasta: Infinity, arch: doc.name, origen: 1 }], modo: 'worker', cfg: c2 };
   }
