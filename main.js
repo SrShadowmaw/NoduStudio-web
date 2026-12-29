@@ -65,11 +65,18 @@ export function parseHash(h) {
   return { name, params: seg.map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(q)) };
 }
 
-export const VERSION = '1.1.3 Beta';
+export const VERSION = '1.1.4 Beta';
+export const CAMBIOS_VERSION = [
+  'Transiciones más fluidas entre secciones y en el acceso.',
+  'Pantalla de bienvenida tras el acceso con progreso y preparación del espacio.',
+  'Conserva el correo al alternar entre iniciar sesión y crear cuenta.',
+  'La versión actual y las novedades se consultan desde el acceso.'
+];
 /** Nombre de la aplicación: se cambia AQUÍ (y en index.html/manifest.json, que no pueden leer este archivo; una prueba comprueba que coincidan). */
 export const APP = { nombre: 'NoduStudio', lema: 'Programa, comparte y aprende' };
 export function createApp() {
   const bus = createBus(), apis = new Map(), routes = new Map();
+  let lastRoute = null, viewAnimation = null;
   let leave = null, tt;
   const app = {
     version: VERSION,
@@ -100,11 +107,18 @@ export function createApp() {
       const el = $('#view'), ctx = parseHash(location.hash);
       const to = app.guard?.(ctx);                                  // app.guard(ctx) -> ruta a la que redirigir, o null (lo define cuenta.js)
       if (to && to !== ctx.name) { location.hash = '#/' + to; return; }
+      const route = `${ctx.name}/${ctx.params.join('/')}`, cambiaRuta = lastRoute !== null && route !== lastRoute;
+      lastRoute = route;
       const fn = routes.get(ctx.name) || routes.get('inicio');
       if (typeof leave === 'function') { try { leave(); } catch (e) { console.error(e); } } leave = null;
+      viewAnimation?.cancel(); viewAnimation = null;
       el.replaceChildren();
       if (!fn) { el.innerHTML = `<p class="cargando">Módulos cargados: ${esc([...apis.keys()].join(', '))}. Falta la ruta «inicio» (interfaz/ui.js).</p>`; return; }
       const r = fn(el, ctx, app);                                      // las pantallas pueden ser async: su limpieza llega cuando la promesa se resuelve
+      const reduceMotion = document.body?.classList?.contains?.('sin-mov') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (cambiaRuta && !reduceMotion && typeof el.animate === 'function') {
+        viewAnimation = el.animate([{ opacity: 0, transform: 'translateY(7px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      }
       leave = () => Promise.resolve(r).then(f => typeof f === 'function' && f()).catch(e => console.error('[limpieza]', e)); bus.emit('route', ctx);
     }
   };

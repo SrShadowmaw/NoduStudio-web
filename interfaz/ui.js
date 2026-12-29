@@ -12,7 +12,7 @@
  * Escucha: route · auth:modo · auth:user · notif:count     Opcionales: cuenta, notificaciones, idiomas
  * Seguridad: todo texto dinámico se escapa con esc().
  */
-import { esc, $, VERSION } from '../main.js';
+import { esc, $, VERSION, CAMBIOS_VERSION } from '../main.js';
 import { META } from '../proyectos/plantillas.js';
 
 const P = {
@@ -42,6 +42,7 @@ export const TABLERO_VERSION = {
     'Borrar una carpeta envía su contenido agrupado a la papelera y conserva las rutas al restaurarlo.'
   ],
   nuevo: [
+    ...CAMBIOS_VERSION,
     'Inicio renovado para continuar proyectos recientes y acceder rápidamente a crear, importar y abrir proyectos.',
     'Acceso rediseñado y adaptable, con Google, correo y modo sin cuenta.',
     'Explorador de archivos plegable con acciones para crear, renombrar, duplicar y borrar.',

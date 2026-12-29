@@ -1,6 +1,6 @@
 # NoduStudio Web
 
-**Versión publicada: NoduStudio 1.1.3 Beta** (29 de diciembre de 2026).
+**Versión publicada: NoduStudio 1.1.4 Beta** (29 de diciembre de 2026).
 
 Aplicación: https://srshadowmaw.github.io/NoduStudio-web/
 
@@ -8,6 +8,15 @@ Este repositorio contiene los archivos estáticos que sirven GitHub Pages. El
 código fuente completo y las pruebas se mantienen en el repositorio privado
 `NoduStudio-privado`; los archivos de la app entregados al navegador son
 públicos e inspeccionables.
+
+## Novedades de 1.1.4 Beta
+
+- Transiciones más suaves al cambiar de sección y entre vistas del acceso.
+- Login con número de versión y cambios de la entrega en un panel plegable.
+- Al iniciar sesión, preparación animada del entorno durante 5,5 segundos con
+  progreso y pasos visuales; no se retrasa el modo sin cuenta ni los errores.
+- Textos nuevos traducidos a los siete idiomas; se respetan las preferencias de
+  movimiento reducido.
 
 ## Novedades de 1.1.3 Beta
 
@@ -20,7 +29,7 @@ públicos e inspeccionables.
 - Compatibilidad visual con los temas y preferencias de interfaz existentes.
 
 La versión visible se define en `main.js` (`VERSION`) y las notas que aparecen
-en Inicio en `interfaz/ui.js` (`TABLERO_VERSION`).
+en Inicio y en el login usan los cambios de versión definidos en el código.
 
 ## Publicación
 

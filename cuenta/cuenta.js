@@ -12,7 +12,7 @@
  * Firebase solo se carga si el usuario ya tenía sesión o pulsa un botón de acceso (en modo invitado no se descarga nada).
  * Seguridad: todo texto se escapa con esc(). Datos locales nunca se borran al cerrar sesión o eliminar la cuenta.
  */
-import { esc, APP } from '../main.js';
+import { esc, APP, VERSION, CAMBIOS_VERSION } from '../main.js';
 
 const P = { // iconos (trazo)
   logo: 'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14', mail: 'M3 6h18v12H3zM3 7l9 7 9-7', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0'
@@ -33,10 +33,31 @@ export default {
   async init(app) {
     const datos = app.use('datos'), bus = app.bus, ganchos = [], t = k => (app.has('idiomas') ? app.use('idiomas').T(k) : k);
     const errMsg = e => t(ERR[e?.code] ?? e?.code ?? e?.message ?? 'Error');
-    let user = null, modo = null, F = null, enlazado = false, esperando = false;
+    const DURACION_CARGA = 5500, MARCA_ACCESO = 'nodustudio:acceso-pendiente';
+    let user = null, modo = null, F = null, enlazado = false, esperando = false, accesoSolicitado = false, bienvenida = false, bienvenidaDesde = 0, bienvenidaTimer = 0;
     const ir = p => { if (location.hash === '#/' + p) app.render(); else location.hash = '#/' + p; };
     const emitir = () => { bus.emit('auth:user', user); bus.emit('auth:modo', modo); };
     const aviso = e => { const m = errMsg(e); if (m) app.toast(m); };
+    const marcarAcceso = () => {
+      accesoSolicitado = true;
+      try { globalThis.sessionStorage?.setItem(MARCA_ACCESO, '1'); } catch (e) { console.warn('[cuenta] no se pudo guardar el acceso pendiente', e); }
+    };
+    const consumirAcceso = () => {
+      let resultado = accesoSolicitado; accesoSolicitado = false;
+      try { resultado ||= globalThis.sessionStorage?.getItem(MARCA_ACCESO) === '1'; globalThis.sessionStorage?.removeItem(MARCA_ACCESO); }
+      catch (e) { console.warn('[cuenta] no se pudo leer el acceso pendiente', e); }
+      return resultado;
+    };
+    const cancelarMarcaAcceso = () => {
+      accesoSolicitado = false;
+      try { globalThis.sessionStorage?.removeItem(MARCA_ACCESO); } catch (e) { console.warn('[cuenta] no se pudo limpiar el acceso pendiente', e); }
+    };
+    const cancelarBienvenida = () => { clearTimeout(bienvenidaTimer); bienvenida = false; bienvenidaDesde = 0; };
+    const iniciarBienvenida = () => {
+      cancelarBienvenida(); bienvenida = true; bienvenidaDesde = Date.now();
+      bienvenidaTimer = setTimeout(() => { bienvenida = false; bienvenidaDesde = 0; ir('inicio'); }, DURACION_CARGA);
+      bienvenidaTimer?.unref?.();
+    };
 
     /* ---------- Firebase Auth ---------- */
     async function nube() {
@@ -46,23 +67,26 @@ export default {
         F.u.onAuthStateChanged(F.auth, x => {
           esperando = false;
           user = x ? { uid: x.uid, email: x.email, nombre: x.displayName || '', verificado: x.emailVerified, proveedores: x.providerData.map(p => p.providerId) } : null;
-          if (x) modo = 'nube'; else if (modo === 'nube') modo = null;
+          if (x) { modo = 'nube'; if (consumirAcceso()) iniciarBienvenida(); }
+          else { if (bienvenida) cancelarBienvenida(); if (modo === 'nube') modo = null; }
           if (x) x.getIdTokenResult?.().then(r => { if (user && user.uid === x.uid && !!r.claims.admin !== !!user.admin) { user.admin = !!r.claims.admin; emitir(); if (user.admin) app.render(); } }).catch(() => {});   // reclamo admin (lo pone servidor/set-admin.js)
           emitir(); app.render();
         });
-        F.u.getRedirectResult?.(F.auth).catch(aviso);
+        F.u.getRedirectResult?.(F.auth).catch(e => { cancelarMarcaAcceso(); aviso(e); });
       }
       return F;
     }
     async function loginGoogle() {
       try {
+        marcarAcceso();
         const f = await nube(), p = new f.u.GoogleAuthProvider(); await datos.setSetting('sesion', true);
         if (iosPWA()) return await f.u.signInWithRedirect(f.auth, p);        // iPhone con la app instalada: la ventana emergente falla
         await f.u.signInWithPopup(f.auth, p); return true;
-      } catch (e) { await datos.setSetting('sesion', !!user); aviso(e); return false; }
+      } catch (e) { cancelarMarcaAcceso(); await datos.setSetting('sesion', !!user); aviso(e); return false; }
     }
     async function correo(tipo, email, clave, nombre) {
       try {
+        marcarAcceso();
         const f = await nube(); await datos.setSetting('sesion', true);
         if (tipo === 'nuevo') {
           const c = await f.u.createUserWithEmailAndPassword(f.auth, email, clave);
@@ -70,11 +94,12 @@ export default {
           await f.u.sendEmailVerification(c.user).catch(() => {}); app.toast(t('Cuenta creada. Revisa tu correo para verificarla'));
         } else await f.u.signInWithEmailAndPassword(f.auth, email, clave);
         return true;
-      } catch (e) { await datos.setSetting('sesion', !!user); aviso(e); return false; }
+      } catch (e) { cancelarMarcaAcceso(); await datos.setSetting('sesion', !!user); aviso(e); return false; }
     }
     async function olvido(email) { try { const f = await nube(); await f.u.sendPasswordResetEmail(f.auth, email); app.toast(t('Si el correo existe, te hemos enviado un enlace')); } catch (e) { aviso(e); } }
     async function invitado() { await datos.localOnly(true); await datos.setSetting('sesion', false); user = null; modo = 'invitado'; emitir(); ir('inicio'); }
     async function salir() {
+      cancelarMarcaAcceso(); cancelarBienvenida();
       if (modo === 'invitado') { await datos.localOnly(false); modo = null; emitir(); return ir('login'); }
       try { await F.u.signOut(F.auth); await datos.setSetting('sesion', false); } catch (e) { aviso(e); }
     }
@@ -118,34 +143,45 @@ export default {
 
     /* ---------- Pantalla de acceso ---------- */
     function login(el) {
-      let vista = 'inicio', tipo = 'entrar';
+      let vista = 'inicio', tipo = 'entrar', correoGuardado = '';
       const escapar = k => esc(t(k));
       const escaparHtml = v => esc(v);
-      const showcase = `<aside class="auth-showcase"><div class="auth-brand"><img class="logo-marca" src="assets/iconos/marca.png" alt="" width="132" height="78"><span>${escaparHtml(APP.nombre)}</span></div><p class="auth-tagline">${escapar('Programa, comparte y aprende')}</p>
+      const showcase = `<aside class="auth-showcase"><div class="auth-brand"><img class="logo-marca" src="assets/iconos/marca.png" alt="" width="132" height="78"><span>${escaparHtml(APP.nombre)}</span><span class="auth-version" aria-label="${esc(t('Versión actual'))}: ${esc(VERSION)}">${esc(VERSION)}</span></div><p class="auth-tagline">${escapar('Programa, comparte y aprende')}</p>
+        <details class="auth-changes"><summary><span>${escapar('Novedades de esta versión')}</span><b>${esc(VERSION)}</b></summary><ul>${CAMBIOS_VERSION.map(c => `<li>${esc(t(c))}</li>`).join('')}</ul></details>
         <div class="auth-art" aria-hidden="true"><div class="auth-art-top"><span></span><span></span><span></span><i>main.js</i></div><div class="auth-code"><span class="auth-line">01</span><code><b>const</b> project = <em>"NoduStudio"</em>;</code><span class="auth-line">02</span><code><b>function</b> create() {</code><span class="auth-line">03</span><code>&nbsp;&nbsp;<b>return</b> true;</code><span class="auth-line">04</span><code>}</code></div></div></aside>`;
       const envoltura = html => `<section class="auth"><div class="auth-shell">${showcase}<div class="auth-panel">${html}</div></div></section>`;
-      const pinta = () => {
-        el.innerHTML = vista === 'inicio'
-          ? envoltura(`<div class="auth-card"><h1>${escapar('Iniciar sesión o crear cuenta')}</h1>
+      const contenido = () => vista === 'inicio'
+          ? `<div class="auth-card"><h1>${escapar('Iniciar sesión o crear cuenta')}</h1>
               <button class="btn btn-claro auth-google" data-a="google">${G}${escapar('Continuar con Google')}</button>
               <button class="btn i auth-email" data-a="correo">${ico('mail')}${escapar('Continuar con correo')}</button>
               <div class="sep"><span>${escapar('o')}</span></div>
               <button class="btn auth-local" data-a="invitado">${ico('user')}${escapar('Entrar sin cuenta')}</button>
               <p class="mini auth-local-note">${escapar('Sin cuenta, tus proyectos se guardan solo en este dispositivo.')}</p>
-              <p class="mini legal-min">${escapar('Al continuar aceptas los {t} y la {p}').replace('{t}', `<a href="#/legal/terminos">${escapar('Términos')}</a>`).replace('{p}', `<a href="#/legal/privacidad">${escapar('Política de privacidad')}</a>`)}</p></div>`)
-          : envoltura(`<form class="auth-card" data-f><h1>${escapar('Iniciar sesión o crear cuenta')}</h1><div class="tabs2"><button type="button" data-t="entrar" class="${tipo === 'entrar' ? 'on' : ''}">${escapar('Entrar')}</button><button type="button" data-t="nuevo" class="${tipo === 'nuevo' ? 'on' : ''}">${escapar('Crear cuenta')}</button></div>
+              <p class="mini legal-min">${escapar('Al continuar aceptas los {t} y la {p}').replace('{t}', `<a href="#/legal/terminos">${escapar('Términos')}</a>`).replace('{p}', `<a href="#/legal/privacidad">${escapar('Política de privacidad')}</a>`)}</p></div>`
+          : `<form class="auth-card" data-f><h1>${escapar('Iniciar sesión o crear cuenta')}</h1><div class="tabs2"><button type="button" data-t="entrar" class="${tipo === 'entrar' ? 'on' : ''}">${escapar('Entrar')}</button><button type="button" data-t="nuevo" class="${tipo === 'nuevo' ? 'on' : ''}">${escapar('Crear cuenta')}</button></div>
               ${tipo === 'nuevo' ? `<label class="l" for="n">${escapar('Nombre de usuario')}</label><input class="campo" id="n" maxlength="30" autocomplete="nickname">` : ''}
               <label class="l" for="e">${escapar('Correo')}</label><input class="campo" id="e" type="email" autocomplete="email" required>
               <label class="l" for="c">${escapar('Contraseña')}</label><input class="campo" id="c" type="password" minlength="6" autocomplete="${tipo === 'nuevo' ? 'new-password' : 'current-password'}" required>
               <p class="err" id="err" role="alert"></p><button class="btn btn-primario" id="ok">${escapar(tipo === 'nuevo' ? 'Crear cuenta' : 'Entrar')}</button>
-              ${tipo === 'entrar' ? `<button type="button" class="enlace" data-a="olvido">${escapar('Olvidé mi contraseña')}</button>` : ''}<button type="button" class="enlace" data-a="atras">${escapar('Volver')}</button></form>`);
+              ${tipo === 'entrar' ? `<button type="button" class="enlace" data-a="olvido">${escapar('Olvidé mi contraseña')}</button>` : ''}<button type="button" class="enlace" data-a="atras">${escapar('Volver')}</button></form>`;
+      const pinta = () => {
+        const panel = el.querySelector('.auth-panel'), correoActual = panel?.querySelector('#e')?.value;
+        if (correoActual) correoGuardado = correoActual;
+        if (panel) panel.innerHTML = contenido();
+        else el.innerHTML = envoltura(contenido());
+        const correo = el.querySelector('#e'); if (correo && correoGuardado) correo.value = correoGuardado;
+        const tarjeta = el.querySelector('.auth-card'), reduceMotion = document.body?.classList?.contains?.('sin-mov') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        if (tarjeta && !reduceMotion && typeof tarjeta.animate === 'function') {
+          tarjeta.animate([{ opacity: 0, transform: 'translateY(8px) scale(.99)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { duration: 200, easing: 'cubic-bezier(.2,.7,.2,1)' });
+        }
       };
       const click = async e => {
         const b = e.target.closest('[data-a],[data-t]'); if (!b) return;
-        if (b.dataset.t) { tipo = b.dataset.t; return pinta(); }
+        if (b.dataset.t) { tipo = b.dataset.t; pinta(); el.querySelector(`[data-t="${tipo}"]`)?.focus(); return; }
         const a = b.dataset.a;
         if (a === 'google') { b.disabled = true; await loginGoogle(); b.disabled = false; }
-        else if (a === 'correo') { vista = 'correo'; pinta(); } else if (a === 'atras') { vista = 'inicio'; pinta(); }
+        else if (a === 'correo') { vista = 'correo'; pinta(); el.querySelector('#e')?.focus(); }
+        else if (a === 'atras') { vista = 'inicio'; pinta(); el.querySelector('[data-a="correo"]')?.focus(); }
         else if (a === 'invitado') invitado();
         else if (a === 'olvido') { const m = el.querySelector('#e').value.trim(); if (m) olvido(m); else el.querySelector('#err').textContent = t('Escribe tu correo arriba'); }
       };
@@ -155,6 +191,43 @@ export default {
       };
       pinta(); el.addEventListener('click', click); el.addEventListener('submit', envia);
       return () => { el.removeEventListener('click', click); el.removeEventListener('submit', envia); };
+    }
+
+    function cargando(el) {
+      const pasos = [
+        { comando: 'auth.session.verify', texto: 'Verificando tu cuenta' },
+        { comando: 'profile.load', texto: 'Cargando tu perfil' },
+        { comando: 'projects.prepare', texto: 'Preparando tus proyectos' },
+        { comando: 'workspace.sync', texto: 'Sincronizando tu espacio' },
+        { comando: 'environment.build', texto: 'Fabricando tu entorno' },
+        { comando: 'nodustudio.ready', texto: 'Todo listo, abriendo NoduStudio' }
+      ];
+      el.innerHTML = `<section class="auth-loading" aria-label="${esc(t('Preparando tu espacio'))}"><div class="auth-loading-card">
+        <div class="auth-loading-brand"><img class="logo-marca" src="assets/iconos/marca.png" alt="" width="132" height="78"><span>${esc(APP.nombre)}</span><b>${esc(VERSION)}</b></div>
+        <p class="auth-loading-kicker">${esc(t('Accediendo a tu cuenta'))}</p><h1>${esc(t('Preparando tu espacio'))}</h1>
+        <p class="auth-loading-status" id="auth-loading-status" aria-live="polite"></p>
+        <div class="auth-progress" id="auth-progress" role="progressbar" aria-label="${esc(t('Preparando tu espacio'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="auth-progress-fill"></span></div>
+        <span class="auth-progress-value" id="auth-progress-value">00%</span>
+        <ol class="auth-terminal" aria-hidden="true">${pasos.map(p => `<li data-loading-step><span class="auth-terminal-mark"></span><code>&gt; ${p.comando}</code></li>`).join('')}</ol>
+      </div></section>`;
+      const estado = el.querySelector('#auth-loading-status'), barra = el.querySelector('#auth-progress'), relleno = el.querySelector('.auth-progress-fill'), valor = el.querySelector('#auth-progress-value'), filas = [...el.querySelectorAll('[data-loading-step]')];
+      const inicio = bienvenidaDesde || Date.now(), inicioAnimacion = Math.min(DURACION_CARGA, Date.now() - inicio);
+      relleno.style.animationDelay = `-${inicioAnimacion}ms`;
+      let pasoAnterior = -1;
+      const actualizar = () => {
+        const transcurrido = Math.min(DURACION_CARGA, Math.max(0, Date.now() - inicio)), progreso = Math.floor(transcurrido / DURACION_CARGA * 100);
+        const paso = Math.min(pasos.length - 1, Math.floor(transcurrido / DURACION_CARGA * pasos.length));
+        barra.setAttribute('aria-valuenow', String(progreso)); valor.textContent = `${String(progreso).padStart(2, '0')}%`;
+        if (paso !== pasoAnterior) {
+          estado.textContent = t(pasos[paso].texto);
+          filas.forEach((fila, i) => { fila.classList.toggle('is-done', i < paso); fila.classList.toggle('is-current', i === paso); });
+          const reduceMotion = document.body?.classList?.contains?.('sin-mov') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          if (reduceMotion) relleno.style.transform = `scaleX(${paso / pasos.length})`;
+          pasoAnterior = paso;
+        }
+      };
+      actualizar(); const reloj = setInterval(actualizar, 100);
+      return () => clearInterval(reloj);
     }
 
     /* ---------- Perfil ---------- */
@@ -191,6 +264,8 @@ export default {
 
     /* ---------- Arranque ---------- */
     app.guard = ctx => {
+      if (bienvenida && ctx.name !== 'cargando') return 'cargando';
+      if (ctx.name === 'cargando' && !bienvenida) return modo ? 'inicio' : 'login';
       if (esperando) return null;
       if (!modo && ctx.name !== 'login' && ctx.name !== 'legal') return 'login';
       if (modo && ctx.name === 'login') return 'inicio';
@@ -201,7 +276,7 @@ export default {
       esperando = true;
       nube().catch(() => { esperando = false; modo = 'invitado'; emitir(); app.toast(t('Sin conexión: trabajas en modo local')); app.render(); });
     }
-    return { usuario: () => user, modo: () => modo, invitado, loginGoogle, correo, olvido, salir, exportar, borrar, alEliminar: fn => ganchos.push(fn), _login: login, _perfil: perfil };
+    return { usuario: () => user, modo: () => modo, invitado, loginGoogle, correo, olvido, salir, exportar, borrar, alEliminar: fn => ganchos.push(fn), _login: login, _perfil: perfil, _cargando: cargando };
   },
-  routes: { login: (el, ctx, app) => app.use('cuenta')._login?.(el), perfil: (el, ctx, app) => app.use('cuenta')._perfil?.(el) }
+  routes: { login: (el, ctx, app) => app.use('cuenta')._login?.(el), perfil: (el, ctx, app) => app.use('cuenta')._perfil?.(el), cargando: (el, ctx, app) => app.use('cuenta')._cargando?.(el) }
 };
